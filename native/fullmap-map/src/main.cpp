@@ -27,6 +27,8 @@
 #include <cstdio>
 #include <cstdlib>
 #include <cstring>
+#include <exception>
+#include <typeinfo>
 #include <fcntl.h>
 #include <fstream>
 #include "resolution_compat.h"
@@ -131,17 +133,10 @@ std::string status_line(const FeedStatus &s, bool phone_layout, bool phone_turn_
           ",\"compatibility\":" + json_escape(panel_history.result(Id7PanelRenderer::Compatibility)) +
           ",\"auramap\":" + json_escape(panel_history.result(Id7PanelRenderer::AuraMap)) + "}"
         : "{}";
-    const char *link_state = "unknown";
-    switch (link) {
-    case Dcsm2Link::Unknown: break;
-    case Dcsm2Link::Starting: link_state = "starting"; break;
-    case Dcsm2Link::Ready: link_state = "ready"; break;
-    case Dcsm2Link::Lost: link_state = "lost"; break;
-    }
     return "{\"ev\":\"status\",\"state\":" + json_escape(s.state) + ",\"target\":" + json_escape(s.target) +
            ",\"page\":" + json_escape(s.page) + ",\"reason\":" + json_escape(s.reason) +
            ",\"cluster_phase\":" + json_escape(cluster_phase) +
-           ",\"dcsm2_link\":" + json_escape(link_state) +
+           ",\"dcsm2_link\":" + json_escape(dcsm2_link_name(link)) +
            ",\"renderer_recovering\":" + (renderer_recovering ? "1" : "0") +
            ",\"renderer_quarantine\":" + json_escape(s.presentation.renderer_quarantine.substr(0, 512)) +
            ",\"target_state\":" + json_escape(s.presentation.target_state.substr(0, 64)) +
@@ -1291,6 +1286,10 @@ int serve(Config cfg)
         };
         const uint32_t lost_panel_layer = link == Dcsm2Link::Lost || link == Dcsm2Link::Starting
             ? observed_panel_layer() : 0;
+        // Capture the presentation before either guard can destroy the feed.
+        if (lost_panel_layer)
+            log_panel_release(feed.cluster()->presentation(), link, now, producer.last_frame_ms(),
+                              id7_panel_renderer_name(fc.id7_panel_renderer), retry.trying());
         bool guard_released_panel = false;
         if (retry.locked()) {
             const auto map = feed.cluster() ? feed.cluster()->presentation() : MapPresentation{};
@@ -1612,6 +1611,23 @@ void define_keys(Config *cfg)
 int main(int argc, char **argv)
 {
     cld::log_name = "fullmap-map";
+    // A worker can terminate inside the logger itself. Avoid its locks and
+    // allocations, and never write exception text (it may contain user data).
+    std::set_terminate([] {
+        const auto error = std::current_exception();
+        const char *kind = "without exception";
+        if (error) {
+            try {
+                std::rethrow_exception(error);
+            } catch (const std::exception &e) {
+                kind = typeid(e).name();
+            } catch (...) {
+                kind = "non-standard exception";
+            }
+        }
+        std::fprintf(stderr, "E fullmap-map: C++ terminate version=%s cause=%.160s\n", WOC_VERSION, kind);
+        std::abort();
+    });
     Config cfg;
     define_keys(&cfg);
     std::string err;

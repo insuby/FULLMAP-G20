@@ -2,6 +2,10 @@
 
 ## Unreleased
 
+- Added local crash and display recovery diagnostics, including three recent events under About. Limited concurrent connections and oversized commands to the local control service.
+
+- Removed VIN access, internet access and log export via support uploads, Wi-Fi and USB. Driver profile and restart controls remain under System status.
+
 ## 3.1.28
 
 - Send a fresh diagnostic archive and the vehicle VIN to the developer from the Logs page when a support server is configured.

@@ -7,6 +7,7 @@ __pycache__/
 native/*/build/
 *.tgz
 release/out/
+release/usb/
 release/published/
 
 # local card-verification artefacts: C++ raster previews and logs

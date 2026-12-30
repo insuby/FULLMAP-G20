@@ -9,6 +9,17 @@ namespace woc {
 
 enum class Dcsm2Link { Unknown, Starting, Ready, Lost };
 
+inline const char *dcsm2_link_name(Dcsm2Link link)
+{
+    switch (link) {
+    case Dcsm2Link::Unknown: break;
+    case Dcsm2Link::Starting: return "starting";
+    case Dcsm2Link::Ready: return "ready";
+    case Dcsm2Link::Lost: return "lost";
+    }
+    return "unknown";
+}
+
 // Called for a validated, fresh renderer status snapshot.
 inline Dcsm2Link dcsm2_link_from_status(const std::string &text)
 {

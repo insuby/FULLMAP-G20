@@ -1,7 +1,7 @@
 // SPDX-License-Identifier: GPL-3.0-or-later
 'use strict';
 
-const { rgbaPng } = require('./qr.js');
+const { rgbaPng } = require('./png.js');
 
 /* A fixed-size menu image with a scaled card inside. It is an illustration
  * only: it never supplies a manoeuvre or connects to the instrument cluster. */

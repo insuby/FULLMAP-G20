@@ -129,7 +129,7 @@ async function until(what, fn) {
     var k = jk.format({ __REALTIME_TIMESTAMP: String(us), _TRANSPORT: 'kernel', SYSLOG_IDENTIFIER: 'kernel', MESSAGE: [104, 105] });
     assert.strictEqual(k.line.toString(), '2026-11-03T06:58:54.365447Z kernel: hi\n');
     assert.strictEqual(k.tool, false);
-    ['fullmap-map.service', 'fullmap-map-logs.service', 'cluster-render.service'].forEach(function (u) {
+    ['fullmap-map.service', 'fullmap-map-patchd.service', 'cluster-render.service'].forEach(function (u) {
         assert.strictEqual(jk.format({ __REALTIME_TIMESTAMP: String(us), _SYSTEMD_UNIT: u, MESSAGE: 'x' }).tool, true, u);
         assert.strictEqual(jk.format({ __REALTIME_TIMESTAMP: String(us), _SYSTEMD_UNIT: 'init.scope', UNIT: u, MESSAGE: 'x' }).tool, true, u);
     });
@@ -151,9 +151,9 @@ async function until(what, fn) {
     var groups = args.slice(args.indexOf('_SYSTEMD_UNIT=' + jk.UNITS[0])).join(' ').split(' + ');
     assert.strictEqual(groups.length, 3, 'three alternatives: the units, systemd about them, the kernel');
     assert(/^(_SYSTEMD_UNIT=\S+ ?)+$/.test(groups[0]));
-    assert(/^_PID=1( UNIT=\S+)+$/.test(groups[1]) && groups[1].indexOf('UNIT=fullmap-map-logs.socket') > 0 &&
-        groups[1].indexOf('UNIT=fullmap-map-journal.timer') > 0 && groups[1].indexOf('UNIT=fullmap-map-logs-fw.service') > 0);
-    assert(groups[0].indexOf('_SYSTEMD_UNIT=fullmap-map-logs-fw.service') >= 0);
+    assert(/^_PID=1( UNIT=\S+)+$/.test(groups[1]) && groups[1].indexOf('UNIT=fullmap-map.socket') > 0 &&
+        groups[1].indexOf('UNIT=fullmap-map-journal.timer') > 0 && groups[1].indexOf('UNIT=fullmap-map-recovery.service') > 0);
+    assert(groups[0].indexOf('_SYSTEMD_UNIT=fullmap-map-recovery.service') >= 0);
     assert(groups[0].indexOf('_SYSTEMD_UNIT=fullmap-map-speed.service') >= 0);
     assert(groups[1].indexOf('UNIT=fullmap-map-speed.service') >= 0);
     assert.strictEqual(groups[2], '_TRANSPORT=kernel');

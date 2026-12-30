@@ -21,6 +21,16 @@ auto presentation_state(const MapPresentation &map)
 }
 }
 
+void log_panel_release(const MapPresentation &map, Dcsm2Link link, int64_t now, int64_t last_frame,
+                       const char *renderer, bool retry)
+{
+    const int64_t age = last_frame < 0 ? -1 : now > last_frame ? now - last_frame : 0;
+    log_warn("fullscreen guard: before release dcsm2=%s renderer=%s retry=%d connected=%d layer=%u "
+             "shown=%d submitted=%d verified=%d frame_age_ms=%lld",
+             dcsm2_link_name(link), renderer, retry, map.connected, map.layer, map.layer_state == "shown",
+             map.frame_submitted, map.rendering == "verified", (long long)age);
+}
+
 MapTransition::MapTransition(std::string version, std::string boot_id)
     : version_(std::move(version)), boot_id_(std::move(boot_id)) {}
 

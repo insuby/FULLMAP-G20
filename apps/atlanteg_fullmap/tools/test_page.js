@@ -7,10 +7,7 @@
  *
  * Checks the five pages, the colour and fullscreen choices, widget placement,
  * turn box, HUD controls, driver profiles, patch/restart status and Wi-Fi info.
- * Exercises closing and reopening the app and the Logs page, including QR
- * replacement, save actions and the language displayed by the HMI. The
- * dedicated --about and --language scenarios verify About, manual language
- * selection and USB logging.
+ * Exercises navigation, language selection and About.
  */
 const assert = require('assert');
 const EventEmitter = require('events');
@@ -18,9 +15,8 @@ const fs = require('fs');
 const net = require('net');
 const os = require('os');
 const path = require('path');
-const { FakeRender, FakePatch, FakeLogs, FakeUpdater } = require('./fakes.js');
+const { FakeRender, FakePatch, FakeUpdater } = require('./fakes.js');
 const { RENDER_PATH, PATCH_PATH, UPDATER_PATH, PENDING_PATH, SIZE, SAFE, HUD_SIZE_STEPS } = require('../src/waze_cluster_control.js');
-const { LOGS_PATH } = require('../src/logs_control.js');
 
 const MANIFEST = JSON.parse(fs.readFileSync(path.join(__dirname, '..', 'mgu-app.json'), 'utf8'));
 const PKG = path.join(__dirname, '..', MANIFEST.tree);
@@ -34,17 +30,16 @@ const RSOCK = `/tmp/woc-pr-${process.pid}.sock`;
 const PSOCK = `/tmp/woc-pp-${process.pid}.sock`;
 const USOCK = `/tmp/woc-up-${process.pid}.sock`;
 const PENDING = `/tmp/woc-ppend-${process.pid}.json`;
-const LSOCK = `/tmp/woc-pl-${process.pid}.sock`;
-const QR_TMP = fs.mkdtempSync(path.join(os.tmpdir(), 'fullmap-hmi-'));
+const PREVIEW_TMP = fs.mkdtempSync(path.join(os.tmpdir(), 'fullmap-hmi-'));
 process.on('exit', () => {
-    fs.readdirSync(QR_TMP).forEach((name) => {
-        const dir = path.join(QR_TMP, name);
+    fs.readdirSync(PREVIEW_TMP).forEach((name) => {
+        const dir = path.join(PREVIEW_TMP, name);
         fs.readdirSync(dir).forEach((file) => fs.unlinkSync(path.join(dir, file)));
         fs.rmdirSync(dir);
     });
-    fs.rmdirSync(QR_TMP);
+    fs.rmdirSync(PREVIEW_TMP);
 });
-const SOCKETS = { [RENDER_PATH]: RSOCK, [PATCH_PATH]: PSOCK, [UPDATER_PATH]: USOCK, [LOGS_PATH]: LSOCK };
+const SOCKETS = { [RENDER_PATH]: RSOCK, [PATCH_PATH]: PSOCK, [UPDATER_PATH]: USOCK };
 const realConnect = net.connect;
 const exit = process.exit.bind(process);
 net.connect = (p, ...rest) => realConnect.call(net, SOCKETS[p] || p, ...rest);
@@ -225,39 +220,20 @@ const someipBuilders = {
     })
 };
 
+const EVENT_ROWS = ['wocLocalEvent1', 'wocLocalEvent2', 'wocLocalEvent3'];
+const recentEvents = [];
+
 /* The speed watcher is its own module with its own test (test_speed.js): the
  * page's assertions count every command sent to the render socket, so a
  * background 2 s tick would otherwise look like a stray press. */
-let finishSupportReport;
-const supportUpload = require('../src/support_upload.js');
-const { SupportQueue } = require('../src/support_queue.js');
-supportUpload.capture = (source, done) => {
-    assert.strictEqual(source, 'http://127.0.0.1:1234/0123456789abcdef0123456789abcdef/woc-logs-20261229T000000Z.tar.gz');
-    done(Buffer.from([0x1f, 0x8b, 0x08]));
-    return () => {};
-};
-SupportQueue.prototype.stage = function (route, vin, data) {
-    assert.strictEqual(route.primary, 'https://support.example.invalid/v1/fullmap/reports');
-    assert.strictEqual(route.backup, null);
-    assert.strictEqual(vin, 'ZZZ00000000000001');
-    assert.strictEqual(data.length, 3);
-    this.pending = { primary: route.primary, backup: null };
-    finishSupportReport = () => {
-        this.pending = null;
-        this.receipt = { primary: route.primary, id: '1234567890abcdef' };
-        this.change();
-    };
-    return true;
-};
-SupportQueue.prototype.start = function () {};
 const FAKE_MODULES = {
     'oap-sdk/src/core/OnlineApp.js': OnlineApp,
     'oap-sdk/src/someip/someipBuilders': someipBuilders,
     'oap-sdk/src/logging/logging': { getSDKLogger: () => logger },
-    'oap-sdk/src/utils/getVin': () => Promise.resolve('ZZZ00000000000001'),
+    './local_errors.js': { createJournal: () => ({ record() {}, watch() {}, observe() {}, recent: () => recentEvents.slice() }) },
     './speed_source.js': { watch: () => ({ stop() {}, speed: () => null }) },
     fs: Object.assign({}, fs, { existsSync: (p) => p !== '/dev/shm' && fs.existsSync(p) }),
-    os: Object.assign({}, os, { tmpdir: () => QR_TMP })
+    os: Object.assign({}, os, { tmpdir: () => PREVIEW_TMP })
 };
 
 /* Loads the app's entry module (mgu-app.json's first) with the SDK's names
@@ -285,11 +261,22 @@ async function aboutScenario() {
     assert.strictEqual(state.desc.properties.ParentState.value, 1);
     entry.press();
     await until('About state opened', () => rhmi.opened.includes(state.desc.name));
+    recentEvents.push('12:01 Map unavailable', '11:59 No signal', '11:57 Stream interrupted');
     state.emit('visible', { visible: true });
+    const rows = EVENT_ROWS.map((name) => byName[name]);
+    await until('recent events on About', () => rows.every((row, i) => row.text === recentEvents[i]));
+    rows.forEach(row => { row.text = ''; });
+    rhmi.emit('restoreHmi');
+    await until('event rows after HMI restore', () => rows.every((row, i) => row.text === recentEvents[i]));
+    state.emit('visible', { visible: false });
+    recentEvents.length = 1;
+    state.emit('visible', { visible: true });
+    await until('unused event rows cleared', () => rows[1].text === '' && rows[2].text === '');
+    assert.strictEqual(rows[0].text, recentEvents[0]);
     await until('language subscription', () => typeof displayLanguage === 'function');
     displayLanguage('RUSSISCH');
     await until('Russian About labels', () => entry.text === 'О программе' && title.text === 'О программе');
-    console.log('About opens from settings and shows the installed version and credit');
+    console.log('About opens from settings and shows the installed version, credit and recent events');
 }
 
 async function languageScenario() {
@@ -325,32 +312,14 @@ async function languageScenario() {
     await until('back to the iDrive language', () => about.text === 'Über FULLMAP');
     assert.strictEqual(picker.cells.SelectedItem, 0);
     console.log('HMI manual selection and return to iDrive language: PASS');
-
-    const usb = byName.wocLogsUsb;
-    const logs = OnlineApp.instance._logs;
-    assert.strictEqual(usb.desc.type, 'checkBox');
-    assert(XML.includes(`<component id="${usb.id}" type="checkBox"`));
-    assert.strictEqual(usb.enabled, false);
-    logs.socket.send = (command) => { sent.push(command); return true; };
-    function setUsb(enabled) {
-        logs.state = { usb: enabled, archives: [] };
-        logs.emit('change');
-    }
-    setUsb(false);
-    await until('USB checkbox available', () => usb.enabled && usb.selected === false);
-    usb.press();
-    assert.deepStrictEqual(sent.pop(), { cmd: 'usb-logs', on: true });
-    setUsb(true);
-    await until('USB checkbox enabled', () => usb.selected === true);
-    await sleep(420);
-    usb.press();
-    assert.deepStrictEqual(sent.pop(), { cmd: 'usb-logs', on: false });
-    console.log('HMI USB checkbox follows the log service and sends the selected action: PASS');
 }
 
 /* The XML owns row order and navigation. The JSON owns the SDK's data
  * models. Compare both resources for every state before driving the SDK fake. */
 function checkShippedLayout() {
+    const pkg = JSON.parse(fs.readFileSync(path.join(PKG, 'package.json'), 'utf8'));
+    assert(!MANIFEST.internet && !pkg.mguInternet, 'neither manifest requests internet permission');
+    assert(!MANIFEST.sdk.includes('oap-sdk/src/utils/getVin'), 'the app requests no VIN reader');
     const menu = {
         1: ['wocTitle', 'wocHeadGeneral', 'wocShowOn', 'wocFullmapLanguage', 'wocOverspeedAlert',
             'wocGuide', 'wocMapColours', 'wocHeadFullview', 'wocClusterStatus', 'wocModeImmersive', 'wocModeSoftEdge',
@@ -358,18 +327,16 @@ function checkShippedLayout() {
             'wocPanelRendererHint',
             'wocFullscreenRetry', 'wocFullscreenRetryHint',
             'wocMapScale', 'wocSpeedLimitShade', 'wocNavCards', 'wocNavHud',
-            'wocLogs', 'wocNavAbout'],
-        2: ['wocLogsTitle', 'wocHeadCarPlay', 'wocFullviewCar', 'wocStatus', 'wocWifi', 'wocWifiHint',
-            'wocProfile', 'wocRestart', 'wocRestartStatus', 'wocCapture', 'wocCaptureStatus', 'wocLogsSave',
-            'wocLogsUsb', 'wocLogsSendInfo', 'wocLogsSend', 'wocLogsSendStatus', 'wocLogsStatus', 'wocLogsQr', 'wocLogsUrl', 'wocLogsRow1', 'wocLogsRow2',
-            'wocLogsRow3', 'wocLogsRow4', 'wocLogsRow5'],
+            'wocSystem', 'wocNavAbout'],
+        2: ['wocSystemTitle', 'wocHeadCarPlay', 'wocFullviewCar', 'wocStatus', 'wocWifi', 'wocWifiHint',
+            'wocProfile', 'wocRestart', 'wocRestartStatus'],
         3: ['wocCardsTitle', 'wocHeadCards', 'wocCardPreset', 'wocCardSpeed', 'wocCardTurn',
             'wocTurnCardSize', 'wocTurnCardPreviewLabel', 'wocTurnCardPreview', 'wocCardTrip',
             'wocCardBc', 'wocCardWhich', 'wocCardAt', 'wocCardLeft', 'wocCardRight', 'wocCardUp',
             'wocCardDown', 'wocCardReset'],
         4: ['wocHudTitle', 'wocHeadHud', 'wocHud', 'wocHudKeep', 'wocHudSize', 'wocHudZoom', 'wocHudPos', 'wocHudLeft',
             'wocHudRight', 'wocHudUp', 'wocHudDown', 'wocHudCentre'],
-        5: ['wocAboutTitle', 'wocAboutVersion', 'wocAboutCredit']
+        5: ['wocAboutTitle', 'wocAboutVersion', 'wocAboutCredit', ...EVENT_ROWS]
     };
     const widgets = {};
     Object.keys(menu).forEach((cid) => {
@@ -398,6 +365,10 @@ function checkShippedLayout() {
         assert.deepStrictEqual(seen, menu[cid], `${state.name}: row order`);
         assert.strictEqual(seen.length, Object.keys(state.components).length, `${state.name}: no extra SDK rows`);
     });
+    EVENT_ROWS.forEach((name) => {
+        assert.strictEqual(widgets[name], 'LT_Label_1Row', name);
+        assert.strictEqual(byName[name].desc.properties.Focusable.value, 0, name);
+    });
     ['wocHeadGeneral', 'wocHeadFullview', 'wocHeadHud', 'wocHeadCards', 'wocHeadCarPlay'].forEach((name) => {
         assert.strictEqual(widgets[name], 'LT_Label_Header_1Row', name);
         assert.strictEqual(byName[name].desc.properties.Focusable.value, 0, name);
@@ -423,12 +394,11 @@ function checkShippedLayout() {
         assert.strictEqual(desc.cells.SelectedItem.value, name === 'wocTurnCardSize' ? 5 : 0, name);
         assert.deepStrictEqual(desc.rows.map((row) => row.ItemText.value), choices[name], name);
     });
-    ['wocGuide', 'wocOverspeedAlert', 'wocProfile', 'wocHudKeep', 'wocLogsUsb', 'wocCardSpeed', 'wocCardTurn',
+    ['wocGuide', 'wocOverspeedAlert', 'wocProfile', 'wocHudKeep', 'wocCardSpeed', 'wocCardTurn',
         'wocCardTrip', 'wocCardBc', 'wocAuraShiftedEdge'].forEach((name) => assert.strictEqual(widgets[name], 'LT_CheckBox_1Row', name));
     assert.strictEqual(widgets.wocHudSize, 'LT_Slider_LeftJustified_Fill_Steps');
     assert.deepStrictEqual(['MinValue', 'MaxValue', 'NumberOfSteps'].map((key) => byName.wocHudSize.desc.rows[0][key].value),
         [0, HUD_SIZE_STEPS, HUD_SIZE_STEPS], 'the slider: one step for each 5 %');
-    assert.strictEqual(widgets.wocLogsQr, 'LT_Label_1Graphic_Scalable');
     assert.strictEqual(widgets.wocTurnCardPreview, 'LT_Label_1Graphic_Scalable');
     assert.strictEqual(byName.wocTurnCardPreview.desc.properties.Focusable.value, 0);
     assert.strictEqual(APP_JSON.application.entryPoints.length, 1);
@@ -489,11 +459,11 @@ async function main() {
         render._broadcast(render._status());
         assert(!logs.some((l) => /^error/.test(l)), logs.filter((l) => /^error/.test(l)).join('\n'));
         const bound = logs.filter((l) => l.startsWith('info: BIND OK: ')).map((l) => l.split(' ')[3]).sort();
-        assert.deepStrictEqual(bound, ['wocAuraShiftedEdge', 'wocCapture', 'wocCardBc', 'wocCardDown', 'wocCardLeft', 'wocCardReset',
+        assert.deepStrictEqual(bound, ['wocAuraShiftedEdge', 'wocCardBc', 'wocCardDown', 'wocCardLeft', 'wocCardReset',
             'wocCardRight', 'wocCardSpeed', 'wocCardTrip', 'wocCardTurn', 'wocCardUp', 'wocFullscreenRetry', 'wocGuide', 'wocHudCentre',
-            'wocHudDown', 'wocHudKeep', 'wocHudLeft', 'wocHudRight', 'wocHudUp', 'wocLogs', 'wocLogsSave',
-            'wocLogsSend', 'wocLogsUsb', 'wocModeClassic', 'wocModeImmersive', 'wocModeMapExtension', 'wocModeSoftEdge', 'wocModeStandard',
-            'wocNavAbout', 'wocNavCards', 'wocNavHud', 'wocOverspeedAlert', 'wocProfile', 'wocRestart', 'wocSpeedLimitShade'],
+            'wocHudDown', 'wocHudKeep', 'wocHudLeft', 'wocHudRight', 'wocHudUp',
+            'wocModeClassic', 'wocModeImmersive', 'wocModeMapExtension', 'wocModeSoftEdge', 'wocModeStandard',
+            'wocNavAbout', 'wocNavCards', 'wocNavHud', 'wocOverspeedAlert', 'wocProfile', 'wocRestart', 'wocSpeedLimitShade', 'wocSystem'],
             'each button and checkbox is bound');
         assert.strictEqual(byName.wocRestart.visible, false, 'restart button hidden while the map shows');
         const restartStatus = byName.wocRestartStatus;
@@ -820,8 +790,6 @@ async function main() {
             'the tile: enabled, its name and icon left to the app manager');
         console.log('ok   the tile keeps the name and icon the app manager gave it');
 
-        assert.strictEqual(byName.wocCapture.visible, false);
-        assert.strictEqual(byName.wocCaptureStatus.visible, false);
 
         patch.aa = { state: 'patched', dpi: 160, density: 160, densities: [150, 400, 10] };
         patch.announce('patched', 'high', null);
@@ -1104,8 +1072,8 @@ async function main() {
         await until('unknown', () => wifi.visible === false && hint.visible === false);
         console.log('ok   CarPlay Wi-Fi: 5 GHz alone, 2.4 GHz with the line under it; neither while the band is unknown');
 
-        assert.deepStrictEqual([...shownOrHidden].filter((name) => !/^wocLogs/.test(name)).sort(),
-            ['wocAuraShiftedEdge', 'wocCapture', 'wocCaptureStatus', 'wocFullscreenRetry', 'wocFullscreenRetryHint', 'wocHudZoom', 'wocMapScale',
+        assert.deepStrictEqual([...shownOrHidden].sort(),
+            ['wocAuraShiftedEdge', 'wocFullscreenRetry', 'wocFullscreenRetryHint', 'wocHudZoom', 'wocMapScale',
                 'wocModeMapExtension', 'wocPanelRenderer', 'wocPanelRendererHint',
                 'wocRestart', 'wocRestartStatus', 'wocSpeedLimitShade', 'wocTurnCardPreview', 'wocTurnCardPreviewLabel',
                 'wocTurnCardSize', 'wocWifi', 'wocWifiHint'],
@@ -1117,141 +1085,48 @@ async function main() {
             .forEach((n) => assert(valueRow.test(byName[n].text), `${n}: "${byName[n].text}" as Name: Value`));
         console.log('ok   settings stay in place as the system status rows change');
 
-        /* ---- the Logs page ---- */
-        const lserver = new FakeLogs(LSOCK);
-        await lserver.listen();
+        /* ---- the System status page ---- */
         const main = byName.ST_OnlineApps_Fullmap;
-        const logsState = byName.ST_OnlineApps_FullmapLogs;
-        await until('the Logs button', () => byName.wocLogs.visible === true);
-        byName.wocLogs.emit('action');
-        await until('Logs opened', () => rhmi.opened.indexOf('ST_OnlineApps_FullmapLogs') >= 0);
+        const systemState = byName.ST_OnlineApps_FullmapSystem;
+        await until('the System status button', () => byName.wocSystem.visible === true);
+        byName.wocSystem.emit('action');
+        await until('System status opened', () => rhmi.opened.indexOf('ST_OnlineApps_FullmapSystem') >= 0);
         const inactiveBefore = inactiveReports;
         main.emit('visible', { visible: false });
         await sleep(100);
-        logsState.emit('visible', { visible: true });
-        await until('logs socket open', () => lserver._clients.size === 1);
+        systemState.emit('visible', { visible: true });
         await sleep(900);
-        assert.strictEqual(inactiveReports, inactiveBefore, 'moving to the Logs page keeps the app shown');
+        assert.strictEqual(inactiveReports, inactiveBefore, 'moving to the System status page keeps the app shown');
         assert.strictEqual(patch._clients.size, 1, 'and its sockets open');
-        await until('logs state shown', () => byName.wocLogsStatus.text === 'Saved logs: None' &&
-            byName.wocLogsUrl.text === `Address: ${lserver.url}` && byName.wocLogsSave.enabled === true);
-        const qr1 = byName.wocLogsQr.text;
-        assert(qr1 && rhmi.handles.has(qr1), 'the QR code shown through a resource handle');
-        assert.deepStrictEqual(fs.readFileSync(qr1).slice(0, 8), Buffer.from([0x89, 0x50, 0x4e, 0x47, 0x0d, 0x0a, 0x1a, 0x0a]));
-        assert.strictEqual(fs.statSync(qr1).mode & 0o777, 0o644, 'the HMI reads it');
-        console.log('ok   Logs opens the Logs page; the app stays shown; the page shows the address and its QR code');
-
-        byName.wocLogsSave.emit('action');
-        ['wocLogsStatus', 'wocLogsUrl'].forEach((n) => assert(/^[A-Z][a-z ]+: [A-Z0-9h]/.test(byName[n].text), byName[n].text));
-        await until('saved', () => byName.wocLogsStatus.text === 'Saved logs: 1' &&
-            /^woc-logs-\d{8}T\d{6}Z\.tar\.gz · 412 KB$/.test(byName.wocLogsRow1.text));
-        assert.strictEqual(lserver.count('save'), 1);
-        assert.strictEqual(byName.wocLogsRow2.text, '');
-        console.log('ok   Save logs saves once and lists the archive');
-
-        const send = byName.wocLogsSend;
-        assert(!send.visible, 'old log service and unconfigured server hide the send button');
-        const support = { host: 'support.example.invalid', url: 'https://support.example.invalid/v1/fullmap/reports',
-            state: 'ready', ready: true };
-        lserver.support = support;
-        lserver.announce();
-        await until('send action with VIN disclosure', () => send.visible && send.enabled &&
-            byName.wocLogsSendInfo.text === 'Sends VIN and logs to support.example.invalid');
-        assert.strictEqual(lserver.count('send-support'), 0);
-        send.press();
-        await until('explicit support send', () => lserver.count('send-support') === 1);
-        assert.deepStrictEqual(lserver.received.find((msg) => msg.cmd === 'send-support'),
-            { cmd: 'send-support' });
-        lserver.support = Object.assign({}, support, { state: 'sending', ready: false });
-        lserver.announce();
-        await until('in-progress send', () => !send.enabled && byName.wocLogsSendStatus.text === 'Sending logs…');
-        lserver._broadcast({ ev: 'support-archive',
-            source: 'http://127.0.0.1:1234/0123456789abcdef0123456789abcdef/woc-logs-20261229T000000Z.tar.gz',
-            destination: 'https://support.example.invalid/v1/fullmap/reports' });
-        await until('archive persisted before network sends', () => !!finishSupportReport && lserver.count('support-result') === 1);
-        assert.deepStrictEqual(lserver.received.find((msg) => msg.cmd === 'support-result'),
-            { cmd: 'support-result', queued: true });
-        lserver.support = support;
-        lserver.announce();
-        finishSupportReport();
-        await until('support receipt', () => byName.wocLogsSendStatus.text === 'Logs sent: 1234567890abcdef');
-        console.log('ok   support sends only on request, discloses VIN and destination, and shows the receipt');
-
-        lserver.url = 'http://172.16.222.97:8475/fedcba9876543210fedcba9876543210/';
-        lserver.announce();
-        await until('a new QR code', () => byName.wocLogsUrl.text === `Address: ${lserver.url}` && byName.wocLogsQr.text !== qr1);
-        await until('the old one gone', () => !fs.existsSync(qr1) && !rhmi.handles.has(qr1));
-        lserver.url = null;
-        lserver.announce();
-        await until('no address', () => byName.wocLogsUrl.text === 'Address: Wi-Fi hotspot off');
-        await until('QR hidden', () => byName.wocLogsQr.visible === false);
-        console.log('ok   a new address gets a new QR code, the old one removed; no address hides the QR');
-
-        /* an overlay takes the screen (ROOT_APP gone) and gives it back; the
-         * Logs page says nothing of its own */
-        lserver.url = 'http://172.16.222.97:8475/0123456789abcdef0123456789abcdef/';
-        lserver.announce();
-        rhmi.emit('applicationStackChanged', { OVERLAY: 1 });
-        await until('hidden: logs socket closed', () => lserver._clients.size === 0);
-        rhmi.emit('applicationStackChanged', { ROOT_APP: 1 });
-        await until('back: logs socket open', () => lserver._clients.size === 1 && byName.wocLogsUrl.text === `Address: ${lserver.url}` &&
-            byName.wocLogsStatus.text !== 'Saved logs: Connecting…');
-        console.log('ok   back from an overlay on the Logs page, the logs socket opens again');
-
-        logsState.emit('visible', { visible: false });
+        systemState.emit('visible', { visible: false });
         main.emit('visible', { visible: true });
-        await until('logs socket closed', () => lserver._clients.size === 0);
-        rhmi.emit('applicationStackChanged', { OVERLAY: 1 });
-        await sleep(50);
-        rhmi.emit('applicationStackChanged', { ROOT_APP: 1 });
-        await sleep(200);
-        assert.strictEqual(lserver._clients.size, 0, 'back on the main page: no logs socket');
-
-        /* left from the Logs page, launched again from the tile: the main
-         * page, no logs socket (which would start the page server) */
-        byName.wocLogs.emit('action');
-        main.emit('visible', { visible: false });
-        logsState.emit('visible', { visible: true });
-        await until('on the Logs page', () => lserver._clients.size === 1);
-        rhmi.emit('applicationStackChanged', { OTHER_APP: 1 });
-        await until('left: logs socket closed', () => lserver._clients.size === 0);
-        rhmi.emit('applicationStackChanged', { ROOT_APP: 1 });
-        OnlineApp.instance.emit('entryPointExecute', APP_JSON.application.entryPoints[0].uuid);
-        await sleep(400);
-        assert.strictEqual(lserver._clients.size, 0, 'a tile launch opens no logs socket');
-        assert.strictEqual(patch._clients.size, 1, 'the main page\'s sockets are open');
-        console.log('ok   launched from the tile after leaving on the Logs page: the main page, no logs socket');
-        assert.strictEqual(patch._clients.size, 1, 'the main page keeps its sockets');
-        console.log('ok   leaving the Logs page closes the logs socket');
 
         /* the display language: every row in its words, English for a word it lacks */
         assert.deepStrictEqual(hmiContexts, ['de.bmw.infotainment.hmi.hmicontext.HMIContext HMI_CID'], 'HMIContext HMI_CID followed');
         const de = require('../src/locales.js').find((l) => l.code === 'de');
         const deWords = de.words;
-        de.words = { Projection: 'Projektion', 'Save logs': 'Logs speichern',
-            'Status: {0}': 'Zustand: {0}', 'Saved logs: {0}': 'Gespeicherte Logs: {0}', "Hide BMW's turn box": 'BMW-Abbiegebox ausblenden',
+        de.words = { Projection: 'Projektion', 'System status': 'Systemstatus',
+            'Status: {0}': 'Zustand: {0}', "Hide BMW's turn box": 'BMW-Abbiegebox ausblenden',
             'HUD map: {0}': 'Karte im HUD: {0}', 'Show on': 'Anzeigen auf', 'HUD mode': 'HUD-Modus', 'Move left': 'Nach links' };
-        const before = ['wocStatus', 'wocLogsStatus', 'wocHud', 'wocHudPos'].map((n) => byName[n].text);
+        const before = ['wocStatus', 'wocSystem', 'wocHud', 'wocHudPos'].map((n) => byName[n].text);
         displayLanguage('DEUTSCH');
-        await until('German', () => byName.wocHeadGeneral.text === 'Projektion' && byName.wocLogsSave.text === 'Logs speichern' &&
+        await until('German', () => byName.wocHeadGeneral.text === 'Projektion' && byName.wocSystem.text === 'Systemstatus' &&
             byName.wocGuide.text === 'BMW-Abbiegebox ausblenden' && byName.wocStatus.text === before[0].replace(/^Status:/, 'Zustand:') &&
-            byName.wocLogsStatus.text.startsWith('Gespeicherte Logs: ') &&
             byName.wocHud.text === before[2].replace(/^HUD map:/, 'Karte im HUD:') && byName.wocShowOn.cells.HeaderText === 'Anzeigen auf' &&
             byName.wocShowOn.cells['1:ItemText'] === 'HUD-Modus' && byName.wocShowOn.cells['0:ItemText'] === 'Map mode' &&
             byName.wocHudLeft.text === 'Nach links');
         assert.strictEqual(byName.wocHudPos.text, before[3], 'a word German lacks: its English');
         displayLanguage('ENGLISCH__US');
         await until('English again', () => byName.wocHeadGeneral.text === 'Projection' &&
-            byName.wocLogsSave.text === 'Save logs' && byName.wocGuide.text === "Hide BMW's turn box" && byName.wocStatus.text === before[0] &&
+            byName.wocSystem.text === 'System status' && byName.wocGuide.text === "Hide BMW's turn box" && byName.wocStatus.text === before[0] &&
             byName.wocHud.text === before[2] && byName.wocHudLeft.text === 'Move left');
         de.words = deWords;
         console.log('ok   a display language change writes every row again in its words, English for a word it lacks');
-        await lserver.close();
     } finally {
         await render.close();
         await patch.close();
         await updater.close();
-        [RSOCK, PSOCK, USOCK, PENDING, LSOCK].forEach((p) => { try { fs.unlinkSync(p); } catch (e) { /* gone */ } });
+        [RSOCK, PSOCK, USOCK, PENDING].forEach((p) => { try { fs.unlinkSync(p); } catch (e) { /* gone */ } });
     }
 }
 

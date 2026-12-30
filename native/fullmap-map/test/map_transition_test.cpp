@@ -71,4 +71,13 @@ int main()
     lines.clear();
     cld::log_lines_since(&log_seq, &lines);
     assert(lines.size() == 2 && count("\"reason\":\"deferred_until_restart\"") == 1);
+
+    // The guard also logs outside the transition window, without free-form renderer text.
+    lines.clear();
+    woc::log_panel_release(map, woc::Dcsm2Link::Lost, 93000, 92975, "default", false);
+    woc::log_panel_release(map, woc::Dcsm2Link::Starting, 94000, -1, "compatibility", true);
+    cld::log_lines_since(&log_seq, &lines);
+    assert(lines.size() == 2 && count("map slot busy") == 0);
+    assert(count("dcsm2=lost renderer=default retry=0 connected=1 layer=1 shown=1 submitted=1 verified=1 frame_age_ms=25") == 1);
+    assert(count("dcsm2=starting renderer=compatibility retry=1") == 1 && count("frame_age_ms=-1") == 1);
 }

@@ -25,8 +25,7 @@
     "javascript",
     "manifest.json",
     "CHANGELOG.md",
-    "LICENSE",
-    "LICENSE-qrcodegen.txt"
+    "LICENSE"
   ],
   "dependencies": {
     "oap-sdk": "24.10.2"

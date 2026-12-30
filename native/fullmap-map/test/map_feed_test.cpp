@@ -2399,7 +2399,8 @@ static void official_renderer_contract(const std::string &socket)
         config.id7_panel_renderer = renderer;
         MapFeeds feeds(config, true, true, 10);
         feeds.set_stream(true, false, Picture::Shown);
-        std::vector<uint8_t> frame(config.video.w * config.video.h * 3 / 2, 128);
+        const size_t frame_size = config.video.w * config.video.h * 3 / 2;
+        std::vector<uint8_t> frame(frame_size, 128);
         feeds.offer(&frame, 1, cld::now_ms());
 
         TurnViewYield yield(true);
@@ -2456,14 +2457,29 @@ static void official_renderer_contract(const std::string &socket)
             camera.drop(ref);
             ok("official renderer: the panel resumes after Turn View with the same HUD layer",
                until(7500, step, [&] { return !yield.paused() && panel_and_hud() && same_hud(); }));
-            const bool locked = feeds.update_panel_access(Dcsm2Link::Lost, true);
+        }
+        if (showing) {
+            // A short restart can go straight to Starting between two snapshots.
+            const bool restarting = renderer == Id7PanelRenderer::Default;
+            const auto interruption = restarting ? Dcsm2Link::Starting : Dcsm2Link::Lost;
+            const bool locked = feeds.update_panel_access(interruption, true);
             feeds.update_panel_access(Dcsm2Link::Ready, true);
             const unsigned last_snapshot = snapshot;
-            ok("official renderer: loss protection releases both layers and link recovery leaves fullscreen locked",
+            ok((std::string("official renderer: ") + name + (restarting ? " restart" : " loss") +
+                " releases both layers and recovery leaves fullscreen locked").c_str(),
                locked && until(3000, step, [&] {
                    return snapshot > last_snapshot && feeds.panel_access() == PanelAccess::Locked &&
                           !feeds.cluster() && !feeds.hud_feed() &&
                           report.find(" of fullmap-map on ") == std::string::npos;
+               }));
+            FullViewEngine standard = config.fullview;
+            const bool selected = standard.set_mode("stock", &err) && feeds.set_fullview(standard, &err);
+            // offer() transfers the picture to the feed. Simulate a fresh decoded frame.
+            frame.assign(frame_size, 128);
+            feeds.offer(&frame, ++frame_id, cld::now_ms());
+            ok((std::string("official renderer: manual Standard after lock uses the native map slot on ") + name).c_str(),
+               selected && until(5000, step, [&] {
+                   return presented(feeds.cluster(), "map") && !feeds.cluster()->id7_panel_layer();
                }));
         }
         observer.on_status = {};

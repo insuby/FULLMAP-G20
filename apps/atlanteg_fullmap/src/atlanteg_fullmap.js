@@ -11,7 +11,7 @@
  * settings for this driver checkbox (profile_sync.js; greyed while no driver
  * profile is detected), Cluster map (the shared render's map), the Hide
  * BMW's turn box checkbox (the render's setting; a press asks the render to
- * flip it), Logs. HUD: HUD map (the map
+ * flip it), System status. HUD: HUD map (the map
  * on the HUD), the Keep HUD map over BMW's pop-ups checkbox, the Size
  * slider, Position with Move left, Move right, Move up, Move down and
  * Centre; the checkbox, the slider and the position buttons are greyed
@@ -30,25 +30,19 @@
  * render puts the map on the cluster whenever the phone streams it, with no
  * button.
  *
- * The Logs page (logs_control.js): Start capture and the Capture row, Save
- * logs and the Saved logs row, the QR code of the address a phone on the
- * car's hotspot downloads the saved archives from, that address, and the
- * archives. The app holds the logs socket while the page is visible; the QR
- * code is a PNG in QR_DIR (RAM), replaced when the address changes.
- *
  * CarPlay's Patch button is enabled for an unpatched or unknown state and Remove
  * patch for a patch, both only with no change pending (waze_cluster_control.js
- * canEnable/canDisable); capture is enabled while the patch daemon is
- * reachable. The app connects both sockets while one of its pages is visible
+ * canEnable/canDisable).
+ * The app connects both sockets while one of its pages is visible
  * and closes them when it is hidden or the app shuts down; the tools keep
  * running. Moving between its pages hides one before the other shows, so a
  * hide counts only after HIDE_SETTLE_MS. waze_cluster_control.js holds the
  * protocol.
  *
- * Every word on both pages is in the HMI's display language (src/i18n.js),
+ * Every word on the settings pages is in the HMI's display language (src/i18n.js),
  * read from HMIContext at start and on each change, which writes every row
- * again; English until then, and without it. The tile's name and the Logs
- * page's title are string ids the HMI shows itself (the RHMI text files).
+ * again. The HMI shows the tile and page titles from the RHMI text files.
+ * English is the fallback.
  */
 'use strict';
 
@@ -58,11 +52,10 @@ const path = require('path');
 const OnlineApp = require('oap-sdk/src/core/OnlineApp.js');
 const logging = require('oap-sdk/src/logging/logging');
 const someipBuilders = require('oap-sdk/src/someip/someipBuilders');
+const { createJournal } = require('./local_errors.js');
 const i18n = require('./i18n.js');
 const { WazeClusterControl, ZOOM_STEP, SHOWN_ON, MAP_ZOOM_LEVELS, HUD_ZOOM_LEVELS, CARD_PRESETS, CARD_PRESET_WORDS, CARD_NAMES, CARD_TOGGLE_NAMES, CARD_NAME_WORDS, MAP_COLOURS, ID7_PANEL_RENDERERS, TURN_CARD_SIZES } =
     require('./waze_cluster_control.js');
-const { LogsControl, ROWS: LOGS_ROWS } = require('./logs_control.js');
-const { qrPng } = require('./qr.js');
 const { turnCardPreview } = require('./turn_card_preview.js');
 const { ProfileSync, sessionReader } = require('./profile_sync.js');
 const speedSource = require('./speed_source.js');
@@ -126,8 +119,6 @@ const MODE_WORDS = {
     'classic': 'Classic'
 };
 const MAP_SCALE_NAME = 'wocMapScale';
-const CAPTURE_NAME = 'wocCapture';
-const CAPTURE_STATUS = 'wocCaptureStatus';
 const NAV_CARDS_NAME = 'wocNavCards';
 const NAV_HUD_NAME = 'wocNavHud';
 const CARDS_STATE = 'ST_OnlineApps_FullmapCards';
@@ -138,24 +129,16 @@ const ABOUT_STATE = 'ST_OnlineApps_FullmapAbout';
 const NAV_ABOUT_NAME = 'wocNavAbout';
 const ABOUT_TITLE_NAME = 'wocAboutTitle';
 const ABOUT_VERSION_NAME = 'wocAboutVersion';
-const LOGS_NAME = 'wocLogs';
-const LOGS_STATE = 'ST_OnlineApps_FullmapLogs';
-const LOGS_SAVE = 'wocLogsSave';
-const LOGS_USB = 'wocLogsUsb';
-const LOGS_SEND = 'wocLogsSend';
-const LOGS_SEND_INFO = 'wocLogsSendInfo';
-const LOGS_SEND_STATUS = 'wocLogsSendStatus';
-const LOGS_STATUS = 'wocLogsStatus';
-const LOGS_QR = 'wocLogsQr';
-const LOGS_URL = 'wocLogsUrl';
-const LOGS_ROW_NAMES = Array.from({ length: LOGS_ROWS }, (_, i) => `wocLogsRow${i + 1}`);
+const EVENT_ROWS = ['wocLocalEvent1', 'wocLocalEvent2', 'wocLocalEvent3'];
+const SYSTEM_NAME = 'wocSystem';
+const SYSTEM_STATE = 'ST_OnlineApps_FullmapSystem';
 const ROW_CHARS = 90;
 const PRESS_DEDUPE_MS = 400;
 const HIDE_SETTLE_MS = 800;
 const HMI_CONTEXT = ['de.bmw.infotainment.hmi.hmicontext.HMIContext', 'HMI_CID'];
 const { t } = i18n;
-const QR_DIR = path.join(fs.existsSync('/dev/shm') ? '/dev/shm' : os.tmpdir(),
-    `atlanteg_fullmap_qr_${typeof process.getuid === 'function' ? process.getuid() : 'x'}`);
+const PREVIEW_DIR = path.join(fs.existsSync('/dev/shm') ? '/dev/shm' : os.tmpdir(),
+    `atlanteg_fullmap_preview_${typeof process.getuid === 'function' ? process.getuid() : 'x'}`);
 let nextGraphicFile = 0;
 
 /* A line as one row: no line breaks, at most ROW_CHARS characters. */
@@ -172,19 +155,20 @@ function isTrue(raw) {
 class WazeClusterApp extends OnlineApp {
     constructor() {
         super();
+        this._journal = createJournal(this._packageJson && this._packageJson.version);
+        this._journal.watch();
         this._state = null;
         this._cardsState = null;
         this._hudState = null;
-        this._logsState = null;
+        this._systemState = null;
         this._components = {};
         this._actionById = {};
         this._lastPress = {};
         this._written = {};
         this._visible = false;
-        this._pages = { main: false, cards: false, hud: false, logs: false, about: false };
+        this._pages = { main: false, cards: false, hud: false, system: false, about: false };
         this._shownPage = 'main';   /* the page last shown, which shows again when the app does */
         this._hideTimer = null;
-        this._qr = { value: undefined, file: null, chain: Promise.resolve() };
         this._turnPreview = { value: undefined, file: null, chain: Promise.resolve() };
         this._sawForeground = false;
         /* the card the Move buttons act on: the page's own choice, never sent */
@@ -193,12 +177,10 @@ class WazeClusterApp extends OnlineApp {
         this._control = new WazeClusterControl({ log: logger });
         this._control.on('change', () => {
             const status = this._control.renderStatus;
-            const changed = status && i18n.setLanguageMode(status.fullmap_language);
+            this._journal.observe(status);
+            if (status) i18n.setLanguageMode(status.fullmap_language);
             this._render();
-            if (changed) this._renderLogs();
         });
-        this._logs = new LogsControl({ log: logger });
-        this._logs.on('change', () => this._renderLogs());
         /* the map settings per driver profile, page shown or not */
         this._profiles = new ProfileSync({ control: this._control, personal: true, log: logger,
             readProfile: sessionReader(someipBuilders, logger, { emptyAccount: true }) });
@@ -206,10 +188,10 @@ class WazeClusterApp extends OnlineApp {
 
         this.on('initialized', () => {
             this._appInitialized()
-                .catch((err) => logger.error(`atlanteg_fullmap init failed: ${err && err.message}`));
+                .catch((err) => this._reportError('init', err));
         });
         this.on('shutdown', (reason) => this._handleShutdown(reason));
-        this.on('error', (err) => logger.warn(`OnlineApp error: ${err && err.message}`));
+        this.on('error', (err) => this._reportError('sdk', err));
         this.on('entryPointExecute', (uuid) => this._onEntryPointExecute(uuid));
         this.on('changeVisibility', (data) => {
             if (data && data.visible === false) {
@@ -243,7 +225,7 @@ class WazeClusterApp extends OnlineApp {
                 try {
                     this.registerActive();
                 } catch (e) {
-                    logger.warn(`registerActive failed: ${e && e.message}`);
+                    this._reportError('sdk', e);
                 }
                 return this.initialized();
             })
@@ -272,10 +254,10 @@ class WazeClusterApp extends OnlineApp {
         this._state = rhmi.getByName(STATE_NAME);
         this._cardsState = rhmi.getByName(CARDS_STATE);
         this._hudState = rhmi.getByName(HUD_STATE);
-        this._logsState = rhmi.getByName(LOGS_STATE);
+        this._systemState = rhmi.getByName(SYSTEM_STATE);
         this._aboutState = rhmi.getByName(ABOUT_STATE);
-        if (!this._state || !this._cardsState || !this._hudState || !this._logsState || !this._aboutState) {
-            return Promise.reject(new Error(`uiDescription lacks one of ${STATE_NAME}, ${CARDS_STATE}, ${HUD_STATE}, ${LOGS_STATE}, ${ABOUT_STATE}`));
+        if (!this._state || !this._cardsState || !this._hudState || !this._systemState || !this._aboutState) {
+            return Promise.reject(new Error(`uiDescription lacks one of ${STATE_NAME}, ${CARDS_STATE}, ${HUD_STATE}, ${SYSTEM_STATE}, ${ABOUT_STATE}`));
         }
         const names = [STATUS_NAME, CLUSTER_STATUS_NAME, RESTART_STATUS_NAME, WIFI_NAME, WIFI_HINT_NAME, RESTART_NAME, GUIDE_NAME,
             HEAD_GENERAL_NAME, HEAD_HUD_NAME, HEAD_CARPLAY_NAME, SHOW_ON_NAME, FULLMAP_LANGUAGE_NAME, OVERSPEED_ALERT_NAME, PROFILE_NAME, HUD_NAME, HUD_KEEP_NAME, HUD_SIZE_NAME, HUD_POS_NAME,
@@ -286,11 +268,10 @@ class WazeClusterApp extends OnlineApp {
                 Object.values(MODE_BUTTONS),
                 Object.values(CARD_ON_NAMES),
                 Object.values(CARD_MOVE_NAMES),
-                [HUD_CENTRE_NAME, CAPTURE_NAME, CAPTURE_STATUS,
+                [HUD_CENTRE_NAME,
                 NAV_CARDS_NAME, NAV_HUD_NAME, CARDS_TITLE_NAME, HUD_TITLE_NAME,
                 NAV_ABOUT_NAME, ABOUT_TITLE_NAME, ABOUT_VERSION_NAME,
-                LOGS_NAME, LOGS_SAVE, LOGS_USB, LOGS_SEND, LOGS_SEND_INFO, LOGS_SEND_STATUS,
-                LOGS_STATUS, LOGS_QR, LOGS_URL], LOGS_ROW_NAMES);
+                SYSTEM_NAME], EVENT_ROWS);
         names.forEach((name) => { this._components[name] = rhmi.getByName(name); });
         this._components[MAP_COLOURS_NAME] = rhmi.getByName(MAP_COLOURS_NAME);
         this._components[PANEL_RENDERER_NAME] = rhmi.getByName(PANEL_RENDERER_NAME);
@@ -440,22 +421,14 @@ class WazeClusterApp extends OnlineApp {
             this._control.setMapZoom(MAP_ZOOM_LEVELS[ev && ev.row]);
             this._render();
         }));
-        this._bind(CAPTURE_NAME, () => this._control.capture());
-        this._bind(LOGS_USB, () => {
-            delete this._written[`selected:${LOGS_USB}`];
-            this._logs.toggleUsb();
-            this._renderLogs();
-        });
-        this._bind(LOGS_SEND, () => this._logs.sendSupport());
         this._bind(NAV_CARDS_NAME, () => Promise.resolve(rhmi.openState(CARDS_STATE))
-            .catch((err) => logger.warn(`openState ${CARDS_STATE} failed: ${err && err.message}`)));
+            .catch((err) => this._reportError('open', err)));
         this._bind(NAV_HUD_NAME, () => Promise.resolve(rhmi.openState(HUD_STATE))
-            .catch((err) => logger.warn(`openState ${HUD_STATE} failed: ${err && err.message}`)));
-        this._bind(LOGS_NAME, () => Promise.resolve(rhmi.openState(LOGS_STATE))
-            .catch((err) => logger.warn(`openState ${LOGS_STATE} failed: ${err && err.message}`)));
+            .catch((err) => this._reportError('open', err)));
+        this._bind(SYSTEM_NAME, () => Promise.resolve(rhmi.openState(SYSTEM_STATE))
+            .catch((err) => this._reportError('open', err)));
         this._bind(NAV_ABOUT_NAME, () => Promise.resolve(rhmi.openState(ABOUT_STATE))
-            .catch((err) => logger.warn(`openState ${ABOUT_STATE} failed: ${err && err.message}`)));
-        this._bind(LOGS_SAVE, () => this._logs.save());
+            .catch((err) => this._reportError('open', err)));
         // Presses also arrive as the application's raw 'userEvent'; both paths
         // land in _press, which keeps a press delivered twice to one.
         rhmi.on('userEvent', (ev) => {
@@ -481,27 +454,24 @@ class WazeClusterApp extends OnlineApp {
         rhmi.on('restoreHmi', () => {
             logger.info('RESTORE_HMI: re-pushing page content');
             this._written = {};
-            this._qr.value = undefined;
             this._turnPreview.value = undefined;
             this._render();
-            this._renderLogs();
         });
         this._state.on('visible', (event) => this._pageVisible('main', isTrue(event && event.visible)));
         this._cardsState.on('visible', (event) => this._pageVisible('cards', isTrue(event && event.visible)));
         this._hudState.on('visible', (event) => this._pageVisible('hud', isTrue(event && event.visible)));
-        this._logsState.on('visible', (event) => this._pageVisible('logs', isTrue(event && event.visible)));
+        this._systemState.on('visible', (event) => this._pageVisible('system', isTrue(event && event.visible)));
         this._aboutState.on('visible', (event) => this._pageVisible('about', isTrue(event && event.visible)));
-        this._removeStaleQr();
+        this._removeStalePreviews();
         return Promise.all([
             this._state.updateResources(),
             this._cardsState.updateResources(),
             this._hudState.updateResources(),
-            this._logsState.updateResources(),
+            this._systemState.updateResources(),
             this._aboutState.updateResources()
         ]).then(() => {
             logger.info(`page ready: ${names.length} components found`);
             this._render();
-            this._renderLogs();
         });
     }
 
@@ -519,7 +489,7 @@ class WazeClusterApp extends OnlineApp {
             .then(() => proxy.currentDisplayLanguage.subscribe((v) => this._displayLanguage(v)))
             .then(() => proxy.currentDisplayLanguage.getValue())
             .then((v) => this._displayLanguage(v))
-            .catch((err) => logger.warn(`display language unavailable from ${iface}: ${err && err.message}`));
+            .catch((err) => this._reportError('sdk', err));
     }
 
     _displayLanguage(value) {
@@ -528,7 +498,6 @@ class WazeClusterApp extends OnlineApp {
         if (changed) {
             logger.info(`display language ${value}: ${i18n.language()}`);
             this._render();
-            this._renderLogs();
         }
     }
 
@@ -551,6 +520,12 @@ class WazeClusterApp extends OnlineApp {
         comp.on('action', () => this._press(name, handler));
     }
 
+    _reportError(site, err) {
+        this._journal.record(site, err);
+        if (site === 'init' || site === 'start') logger.error('FULLMAP failed: ' + site);
+        else logger.warn('FULLMAP failed: ' + site);
+    }
+
     _press(name, handler) {
         const now = Date.now();
         if (now - (this._lastPress[name] || 0) < PRESS_DEDUPE_MS) {
@@ -561,7 +536,7 @@ class WazeClusterApp extends OnlineApp {
         try {
             handler();
         } catch (err) {
-            logger.warn(`${name} failed: ${err && err.message}`);
+            this._reportError('action', err);
         }
     }
 
@@ -590,19 +565,16 @@ class WazeClusterApp extends OnlineApp {
             return Promise.resolve();
         }
         this._sawForeground = true;
-        /* the tile opens the main page, whichever page the app was left on;
-         * its stack change may have come first and opened the Logs page's socket */
+        /* The tile always opens the main page. */
         this._shownPage = 'main';
-        this._pages.logs = false;
-        this._logs.close();
         this._setVisible(true);
         return Promise.resolve(this.rhmiApplication.openEntryState(uuid))
-            .catch((err) => logger.warn(`openEntryState failed: ${err && err.message}`));
+            .catch((err) => this._reportError('open', err));
     }
 
     /* ---- visibility ---- */
-    /* One page shown or hidden. The logs socket follows the Logs page; the
-     * app counts as hidden once neither page has shown for HIDE_SETTLE_MS. */
+    /* Allow page transitions to finish before marking the app hidden.
+     * No page must be visible for HIDE_SETTLE_MS. */
     _pageVisible(page, visible) {
         if (this._shutdownPromise) {
             return;
@@ -610,13 +582,7 @@ class WazeClusterApp extends OnlineApp {
         this._pages[page] = visible;
         if (visible) {
             this._shownPage = page;
-        }
-        if (page === 'logs') {
-            if (visible) {
-                this._logs.open();
-            } else {
-                this._logs.close();
-            }
+            if (page === 'about') this._renderEvents();
         }
         clearTimeout(this._hideTimer);
         this._hideTimer = null;
@@ -635,8 +601,7 @@ class WazeClusterApp extends OnlineApp {
 
     _setVisible(visible) {
         if (!visible) {
-            this._pages = { main: false, cards: false, hud: false, logs: false, about: false };
-            this._logs.close();
+            this._pages = { main: false, cards: false, hud: false, system: false, about: false };
         }
         if (this._shutdownPromise || this._visible === visible) {
             return;
@@ -647,12 +612,6 @@ class WazeClusterApp extends OnlineApp {
         if (visible) {
             this._control.open();
             this._profiles.refresh();
-            /* back from an overlay or another app on the Logs page, which
-             * says nothing of its own */
-            if (this._shownPage === 'logs') {
-                this._pages.logs = true;
-                this._logs.open();
-            }
         } else {
             this._control.close();
         }
@@ -666,7 +625,7 @@ class WazeClusterApp extends OnlineApp {
             [this.registerActive(), this.registerHmiVisible()] :
             [this.unregisterHmiVisible(), this.registerInactive()];
         reports.forEach((report) => Promise.resolve(report).catch((err) =>
-            logger.warn(`app status report failed: ${err && err.message}`)));
+            this._reportError('status', err)));
     }
 
     /* ---- rendering ---- */
@@ -675,7 +634,7 @@ class WazeClusterApp extends OnlineApp {
         if (this._written[name] !== text) {
             this._written[name] = text;
             Promise.resolve(this._components[name].setValue(0, 'Text', text, 'Text'))
-                .catch((err) => logger.warn(`${name} render failed: ${err && err.message}`));
+                .catch((err) => this._reportError('render', err));
         }
     }
 
@@ -689,7 +648,7 @@ class WazeClusterApp extends OnlineApp {
             const comp = this._components[name];
             Promise.resolve(cell === 'Value' && comp.setStepValue ? comp.setStepValue(value)
                 : row == null ? comp.setValue(cell, value, type) : comp.setValue(row, cell, value, type))
-                .catch((err) => logger.warn(`${name} ${cell} failed: ${err && err.message}`));
+                .catch((err) => this._reportError('render', err));
         }
     }
 
@@ -709,7 +668,7 @@ class WazeClusterApp extends OnlineApp {
             this._written[key] = enabled;
             const comp = this._components[name];
             Promise.resolve(comp.setEnabled ? comp.setEnabled(enabled) : comp.setProperty('Enabled', enabled ? 1 : 0, 'UInt'))
-                .catch((err) => logger.warn(`${name} enable failed: ${err && err.message}`));
+                .catch((err) => this._reportError('render', err));
         }
     }
 
@@ -720,7 +679,7 @@ class WazeClusterApp extends OnlineApp {
             this._written[key] = visible;
             const comp = this._components[name];
             Promise.resolve(comp.setVisible ? comp.setVisible(visible) : comp.setProperty('Visible', visible ? 1 : 0, 'UInt'))
-                .catch((err) => logger.warn(`${name} visibility failed: ${err && err.message}`));
+                .catch((err) => this._reportError('render', err));
         }
     }
 
@@ -730,8 +689,13 @@ class WazeClusterApp extends OnlineApp {
         if (this._written[key] !== selected) {
             this._written[key] = selected;
             Promise.resolve(this._components[name].setValue(0, 'eParam_RowSelected', selected, 'Bool'))
-                .catch((err) => logger.warn(`${name} select failed: ${err && err.message}`));
+                .catch((err) => this._reportError('render', err));
         }
+    }
+
+    _renderEvents() {
+        const events = this._journal.recent();
+        EVENT_ROWS.forEach((name, i) => this._write(name, oneRow(events[i] || '')));
     }
 
     _render() {
@@ -739,6 +703,7 @@ class WazeClusterApp extends OnlineApp {
             return;
         }
         const c = this._control;
+        if (this._pages.about) this._renderEvents();
         const about = t('About');
         this._write(NAV_ABOUT_NAME, about);
         this._write(ABOUT_TITLE_NAME, about);
@@ -746,8 +711,8 @@ class WazeClusterApp extends OnlineApp {
         this._write(ABOUT_VERSION_NAME, version ? `FULLMAP v${version}` : 'FULLMAP');
         [[HEAD_GENERAL_NAME, t('Projection')], [NAV_CARDS_NAME, t('Widgets')], [NAV_HUD_NAME, t('HUD')],
             [CARDS_TITLE_NAME, t('Widgets')], [HUD_TITLE_NAME, t('HUD')],
-            [HEAD_CARPLAY_NAME, t('System status')],
-            [LOGS_NAME, t('Logs')], [HEAD_HUD_NAME, t('HUD')],
+            [HEAD_CARPLAY_NAME, 'CarPlay'],
+            [SYSTEM_NAME, t('System status')], [HEAD_HUD_NAME, t('HUD')],
             [HUD_MOVE_NAMES.left, t('Move left')], [HUD_MOVE_NAMES.right, t('Move right')], [HUD_MOVE_NAMES.up, t('Move up')],
             [HUD_MOVE_NAMES.down, t('Move down')], [HUD_CENTRE_NAME, t('Centre')],
             [CARD_MOVE_NAMES.left, t('Move left')], [CARD_MOVE_NAMES.right, t('Move right')],
@@ -756,8 +721,6 @@ class WazeClusterApp extends OnlineApp {
             [RESTART_NAME, t('Restart head unit')]].forEach(([name, text]) => this._write(name, text));
         this._write(STATUS_NAME, c.statusText());
         this._write(CLUSTER_STATUS_NAME, c.mapText());
-        this._setVisibleComp(CAPTURE_NAME, false);
-        this._setVisibleComp(CAPTURE_STATUS, false);
         [[RESTART_NAME, c.canRestart()]]
             .forEach(([name, enabled]) => this._setEnabled(name, enabled));
         const restartText = c.restartText();
@@ -914,40 +877,6 @@ class WazeClusterApp extends OnlineApp {
         this._setEnabled(CARD_RESET_NAME, c.canResetCard(this._cardWhich));
     }
 
-    _renderLogs() {
-        if (!this._logsState || this._shutdownPromise) {
-            return;
-        }
-        this._write(LOGS_SAVE, t('Save logs'));
-        const usb = this._logs.usbEnabled();
-        this._write(LOGS_USB, t('Logs to USB'));
-        this._setEnabled(LOGS_USB, usb !== null);
-        this._setSelected(LOGS_USB, usb === true);
-        const supportHost = this._logs.supportHost();
-        const supportStatus = this._logs.supportStatusText();
-        this._write(LOGS_SEND, t('Send logs to developer'));
-        this._write(LOGS_SEND_INFO, t('Sends VIN and logs to {0}', supportHost));
-        this._write(LOGS_SEND_STATUS, supportStatus);
-        this._setVisibleComp(LOGS_SEND, !!supportHost);
-        this._setVisibleComp(LOGS_SEND_INFO, !!supportHost);
-        this._setVisibleComp(LOGS_SEND_STATUS, !!supportHost && !!supportStatus);
-        this._setEnabled(LOGS_SEND, this._logs.canSendSupport());
-        this._write(LOGS_STATUS, this._logs.statusText());
-        const url = this._logs.url();
-        this._write(LOGS_URL, this._logs.urlText());
-        this._setEnabled(LOGS_SAVE, this._logs.canSave());
-        const rows = this._logs.rows();
-        LOGS_ROW_NAMES.forEach((name, i) => {
-            const text = oneRow(rows[i]);
-            this._write(name, text);
-            this._setVisibleComp(name, text !== '');
-        });
-        this._setVisibleComp(LOGS_QR, !!url);
-        if (url) {
-            this._showQr(url);
-        }
-    }
-
     _renderTurnCardPreview() {
         if (!this._components[TURN_CARD_PREVIEW] || !this._components[TURN_CARD_PREVIEW_LABEL])
             return;
@@ -958,10 +887,6 @@ class WazeClusterApp extends OnlineApp {
         this._setVisibleComp(TURN_CARD_PREVIEW, visible);
         if (visible)
             this._showGraphic(this._turnPreview, TURN_CARD_PREVIEW, 'turn', pct, () => turnCardPreview(pct));
-    }
-
-    _showQr(url) {
-        return this._showGraphic(this._qr, LOGS_QR, 'qr', url, () => qrPng(url).png);
     }
 
     /* Replace an RHMI image, then retire its previous file and handle. */
@@ -976,14 +901,14 @@ class WazeClusterApp extends OnlineApp {
                 return;
             /* the HMI reads the picture: the folder and the file world-readable */
             try {
-                fs.mkdirSync(QR_DIR);
+                fs.mkdirSync(PREVIEW_DIR);
             } catch (e) {
                 if (e.code !== 'EEXIST') {
                     throw e;
                 }
             }
-            fs.chmodSync(QR_DIR, 0o755);
-            const file = path.join(QR_DIR, `${prefix}_${process.pid}_${++nextGraphicFile}.png`);
+            fs.chmodSync(PREVIEW_DIR, 0o755);
+            const file = path.join(PREVIEW_DIR, `${prefix}_${process.pid}_${++nextGraphicFile}.png`);
             const bundle = rhmi.getResourceBundle();
             const old = state.file;
             let createdFile = false;
@@ -1003,24 +928,24 @@ class WazeClusterApp extends OnlineApp {
                 .then(() => rhmi.flush())
                 .then(() => {
                     state.file = file;
-                    return old ? this._retireQr(bundle, old) : undefined;
+                    return old ? this._retirePreview(bundle, old) : undefined;
                 })
                 .catch((err) => {
                     if (!createdFile) throw err;
-                    return this._retireQr(bundle, file).then(() => { throw err; });
+                    return this._retirePreview(bundle, file).then(() => { throw err; });
                 });
         }).catch((err) => {
             if (state.value === value)
                 state.value = undefined;
-            logger.warn(`${component} image failed: ${err && err.message}`);
+            this._reportError('preview', err);
         });
         return state.chain;
     }
 
-    _retireQr(bundle, file) {
+    _retirePreview(bundle, file) {
         return Promise.resolve()
             .then(() => bundle.destroyResourceHandles([file]))
-            .catch((err) => logger.warn(`QR handle ${file}: ${err && err.message}`))
+            .catch((err) => this._reportError('preview', err))
             .then(() => {
                 try {
                     fs.unlinkSync(file);
@@ -1030,10 +955,10 @@ class WazeClusterApp extends OnlineApp {
             });
     }
 
-    _removeStaleQr() {
+    _removeStalePreviews() {
         try {
-            fs.readdirSync(QR_DIR).filter((n) => /^(?:qr|turn)_\d+(?:_\d+)?\.png$/.test(n))
-                .forEach((n) => fs.unlinkSync(path.join(QR_DIR, n)));
+            fs.readdirSync(PREVIEW_DIR).filter((n) => /^turn_\d+(?:_\d+)?\.png$/.test(n))
+                .forEach((n) => fs.unlinkSync(path.join(PREVIEW_DIR, n)));
         } catch (e) {
             /* no folder yet */
         }
@@ -1048,17 +973,16 @@ class WazeClusterApp extends OnlineApp {
         clearTimeout(this._hideTimer);
         if (this._speed) this._speed.stop();
         this._control.close();
-        this._logs.shutdown();
         this._profiles.stop();
-        this._shutdownPromise = Promise.all([this._qr.chain, this._turnPreview.chain])
+        this._shutdownPromise = this._turnPreview.chain
             .then(() => {
-                [this._qr.file, this._turnPreview.file].filter(Boolean).forEach((file) => {
-                    try {
-                        fs.unlinkSync(file);
-                    } catch (e) {
-                        /* gone already */
-                    }
-                });
+                const file = this._turnPreview.file;
+                if (!file) return;
+                try {
+                    fs.unlinkSync(file);
+                } catch (e) {
+                    /* gone already */
+                }
             })
             .then(() => this.destroyBundles().catch((err) =>
                 logger.info(`destroyBundles: ${err && err.message}`)))
@@ -1070,5 +994,5 @@ class WazeClusterApp extends OnlineApp {
 const app = new WazeClusterApp();
 app.start().catch((err) => {
     /* Stays resident so the manager can stop or restart it. */
-    logger.error(`atlanteg_fullmap failed to start: ${err && err.message}`);
+    app._reportError('start', err);
 });

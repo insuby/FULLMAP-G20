@@ -46,7 +46,6 @@ function Claims(o) {
     this.now = o.now;
     this.owner = o.owner;
     this.open = Object.create(null);   /* code: { owner, what, at, peer, bytes } */
-    this.last = null;  /* the last outcome, for Save logs */
     if (o.prepare) o.prepare(this.dir);
 }
 
@@ -102,9 +101,7 @@ Claims.prototype.redeem = function (code) {
     if (file) { try { st = fs.lstatSync(file); } catch (e) {} }
     if (file) remove(file);
     if (c) delete this.open[code];
-    var out = this.decide(c, st);
-    this.last = { owner: c ? c.owner : null, ok: !out.reason, reason: out.reason || null };
-    return out;
+    return this.decide(c, st);
 };
 
 Claims.prototype.decide = function (c, st) {

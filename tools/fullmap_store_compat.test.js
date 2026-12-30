@@ -1,8 +1,9 @@
 // SPDX-License-Identifier: GPL-3.0-or-later
-// Published catalog + unmodified official Store JS modules, no vehicle access.
+// USB folder or published catalog + upstream Store JS modules, no vehicle access.
 // node tools/fullmap_store_compat.test.js <official-updater-js-dir> <catalog.json>
 'use strict';
 const assert = require('assert'),fs=require('fs'),path=require('path'),vm=require('vm');
+const {createHash}=require('crypto');
 const upstream=path.resolve(process.argv[2]),catalogFile=path.resolve(process.argv[3]);
 const catalog=require(path.join(upstream,'catalog.js'));
 const sources=require(path.join(upstream,'sources.js'));
@@ -22,20 +23,43 @@ assert.equal(get('atlanteg_fullmap').requires['fullmap-map'],version);
 assert.equal(get('fullmap-map').requires['cluster-render'],'0.11.1');
 assert(!get('cluster-render')); // Shared backend remains owned by its official source.
 assert.equal(get('atlanteg_fullmap').build,'unit');
-const source=sources.checkStored({id:'fullmap',type:'github',repo:'atlanteg/FULLMAP',channel:'releases'});
+const usb=get('fullmap-map').artifact.url===get('fullmap-map').artifact.name;
+const source=usb ? {id:'fullmap',type:'usb',root:path.dirname(catalogFile)} :
+ sources.checkStored({id:'fullmap',type:'github',repo:'insuby/FULLMAP-G20',channel:'releases'});
 const requested=[];
 const reader=sources.reader(source,{
  githubApi:'https://api.github.com',version:'fullmap-compat-test',tokenFor:()=>'',
  net:{cached:(url,headers)=>{
   requested.push(url);assert(!headers.Authorization);
-  assert.equal(url,'https://github.com/atlanteg/FULLMAP/releases/download/catalog/catalog.json');
+  assert.equal(url,'https://github.com/insuby/FULLMAP-G20/releases/download/catalog/catalog.json');
   return Promise.resolve(bytes);
  },get:()=>{throw Error('unexpected download during listing');}}
 });
 (async()=>{
  const listing=await reader.catalog();
- assert.equal(listing.mode,'catalog');assert.equal(listing.channel,'releases');assert.equal(listing.public,true);
- assert.equal(listing.components.length,parsed.components.length);assert.equal(requested.length,1);
+ assert.equal(listing.mode,'catalog');
+ assert.equal(listing.components.length,parsed.components.length);
+ if(usb){
+  assert.equal(reader.network,false);
+  assert.equal(listing.components.length,2);
+  for(const entry of listing.components){
+   assert.equal(entry.artifact.url,entry.artifact.name);
+   const data=await reader.artifact(entry);
+   assert.equal(data.length,entry.artifact.size);
+   assert.equal(createHash('sha256').update(data).digest('hex'),entry.artifact.sha256);
+   if(entry.icon) await reader.icon(entry);
+  }
+  assert.equal(requested.length,0);
+ }else{
+  assert.equal(listing.channel,'releases');assert.equal(listing.public,true);assert.equal(requested.length,1);
+ }
+ if(!usb) {
+  const base='https://github.com/insuby/FULLMAP-G20/releases/download/g20-'+version+'-rc1/';
+  for(const entry of parsed.components) {
+   assert.equal(entry.artifact.url,base+entry.artifact.name);
+   if(entry.icon) assert.equal(entry.icon.ref,base+entry.id+'.png');
+  }
+ }
  const entries=parsed.components.map(entry=>({entry,source:'fullmap'}));
  assert(catalog.plan(entries,[]).every(r=>r.status==='available'));
  const installed=parsed.components.map(c=>({id:c.id,kind:c.kind,version:c.version}));
@@ -49,7 +73,7 @@ const reader=sources.reader(source,{
  const next=version.split('.').map(Number);next[2]++;
  const future=JSON.parse(bytes.toString('utf8'));
  future.components.filter(c=>ids.includes(c.id)).forEach(c=>{c.version=next.join('.');c.artifact.name=c.id+'@'+c.version+'.tgz';
-  c.artifact.url='https://github.com/atlanteg/FULLMAP/releases/download/v'+c.version+'/'+c.artifact.name;
+  c.artifact.url=usb ? c.artifact.name : 'https://github.com/insuby/FULLMAP-G20/releases/download/g20-'+c.version+'-rc1/'+c.artifact.name;
   Object.keys(c.requires).forEach(k=>{if(k==='fullmap-map')c.requires[k]=c.version;});});
  assert.equal(future.components.find(c=>c.id==='fullmap-map').requires['cluster-render'],'0.11.1');
  const futureEntries=catalog.parse(JSON.stringify(future)).components.map(entry=>({entry,source:'fullmap'}));
@@ -76,5 +100,5 @@ const reader=sources.reader(source,{
   assert.equal(queued[queued.length-1],'robertn_store');
   console.log('Official Store Update all handler: FULLMAP + other source updates queued together; Store last: PASS');
  }
- console.log(`Official Store: public Releases reader, ${parsed.components.length} components, shared renderer and FULLMAP updates: PASS`);
+ console.log(`Store: ${usb ? 'offline USB' : 'public Releases'} reader, ${parsed.components.length} components, shared renderer and FULLMAP updates: PASS`);
 })().catch(e=>{console.error(e);process.exitCode=1;});

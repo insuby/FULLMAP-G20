@@ -109,7 +109,7 @@
             </component>
         </layoutGroup>
     </container>
-    <!-- Container 2: System, CarPlay Status, Driver Profile, Logs & Restart -->
+    <!-- Container 2: System, CarPlay Status, Driver Profile & Restart -->
     <container id="2" type="state" widget="LT_State_Wide">
         <property id="9" value="1"/>
         <layoutGroup id="300" name="Titlebar">
@@ -148,66 +148,6 @@
                 <property id="3" value="3"/>
             </component>
             <component id="36" type="label" widget="LT_Label_1Row">
-                <property id="2" value="0"/>
-                <property id="3" value="0"/>
-            </component>
-            <component id="37" type="button" widget="LT_Button_1Row">
-                <property id="2" value="0"/>
-                <property id="3" value="3"/>
-            </component>
-            <component id="38" type="label" widget="LT_Label_1Row">
-                <property id="2" value="0"/>
-                <property id="3" value="0"/>
-            </component>
-            <component id="81" type="button" widget="LT_Button_1Row">
-                <property id="2" value="1"/>
-                <property id="3" value="3"/>
-            </component>
-            <component id="412" type="checkBox" widget="LT_CheckBox_1Row">
-                <property id="2" value="1"/>
-                <property id="3" value="3"/>
-            </component>
-            <component id="426" type="label" widget="LT_Label_1Row">
-                <property id="2" value="0"/>
-                <property id="3" value="0"/>
-            </component>
-            <component id="425" type="button" widget="LT_Button_1Row">
-                <property id="2" value="0"/>
-                <property id="3" value="3"/>
-            </component>
-            <component id="427" type="label" widget="LT_Label_1Row">
-                <property id="2" value="0"/>
-                <property id="3" value="0"/>
-            </component>
-            <component id="82" type="label" widget="LT_Label_1Row">
-                <property id="2" value="1"/>
-                <property id="3" value="0"/>
-            </component>
-            <component id="83" type="label" widget="LT_Label_1Graphic_Scalable">
-                <property id="2" value="0"/>
-                <property id="3" value="0"/>
-            </component>
-            <component id="84" type="label" widget="LT_Label_1Row">
-                <property id="2" value="1"/>
-                <property id="3" value="0"/>
-            </component>
-            <component id="85" type="label" widget="LT_Label_1Row">
-                <property id="2" value="0"/>
-                <property id="3" value="0"/>
-            </component>
-            <component id="86" type="label" widget="LT_Label_1Row">
-                <property id="2" value="0"/>
-                <property id="3" value="0"/>
-            </component>
-            <component id="87" type="label" widget="LT_Label_1Row">
-                <property id="2" value="0"/>
-                <property id="3" value="0"/>
-            </component>
-            <component id="88" type="label" widget="LT_Label_1Row">
-                <property id="2" value="0"/>
-                <property id="3" value="0"/>
-            </component>
-            <component id="89" type="label" widget="LT_Label_1Row">
                 <property id="2" value="0"/>
                 <property id="3" value="0"/>
             </component>
@@ -359,6 +299,18 @@
                 <property id="3" value="0"/>
             </component>
             <component id="410" type="label" widget="LT_Label_1Row">
+                <property id="2" value="1"/>
+                <property id="3" value="0"/>
+            </component>
+            <component id="425" type="label" widget="LT_Label_1Row">
+                <property id="2" value="1"/>
+                <property id="3" value="0"/>
+            </component>
+            <component id="426" type="label" widget="LT_Label_1Row">
+                <property id="2" value="1"/>
+                <property id="3" value="0"/>
+            </component>
+            <component id="427" type="label" widget="LT_Label_1Row">
                 <property id="2" value="1"/>
                 <property id="3" value="0"/>
             </component>

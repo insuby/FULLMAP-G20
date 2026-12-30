@@ -28,7 +28,7 @@
  * state as it was. The cluster map follows either side's patch in effect,
  * kept through a running or failed change; the turn card checkbox shows
  * the asked card while its change runs and the one on disk once it fails
- * or is refused. The capture's texts. The turn box switch: hidden by default, each toggle one guide command to the
+ * or is refused. The turn box switch: hidden by default, each toggle one guide command to the
  * render and the state as the render reports it, nothing known or sent
  * while closed or with a render that has no switch, nothing sent while the
  * cluster renderer holds the box shown. Where the map shows (the cluster,
@@ -38,21 +38,16 @@
  * on a failed save and on a render reconnect. CarPlay Wi-Fi: the band patchd reports, 5 GHz or 2.4 GHz, the
  * line under it on 2.4 GHz only, nothing while the band is unknown, from a
  * patchd before it, or with patchd gone.
- * The Logs page's client (src/logs_control.js): the socket absent before the
- * logs service runs, Save logs sending one save and the list, the address
- * and the status following the service, its errors, and closing.
  */
 const assert = require('assert');
 const fs = require('fs');
 const { WazeClusterControl, SIZE, SAFE, ZOOM_STEP, HUD_SIZE_STEPS } = require('../src/waze_cluster_control.js');
-const { LogsControl } = require('../src/logs_control.js');
-const { FakeRender, FakePatch, FakeLogs } = require('./fakes.js');
+const { FakeRender, FakePatch } = require('./fakes.js');
 
 /* short: macOS limits a socket path to 104 bytes */
 const RSOCK = `/tmp/woc-r-${process.pid}.sock`;
 const PSOCK = `/tmp/woc-p-${process.pid}.sock`;
 const PENDING = `/tmp/woc-pending-${process.pid}.json`;
-const LSOCK = `/tmp/woc-l-${process.pid}.sock`;
 
 function sleep(ms) {
     return new Promise((resolve) => setTimeout(resolve, ms));
@@ -92,19 +87,6 @@ test('patch daemon unreachable: reported, not an error', async () => {
     assert.strictEqual(c.statusText(), 'Status: Unavailable');
     assert.strictEqual(c.connectedPatch(), false);
     assert.strictEqual(c.connectedRender(), false);
-    c.close();
-});
-
-test('explicit capture and early stop follow capture status without applying a patch', async (render, patch) => {
-    const c=control();c.open();await until('connected',()=>c.connectedPatch());
-    c.capture();await until('start sent',()=>patch.count('capture-start')===1);
-    patch._broadcast({ev:'capture',capture:{state:'open'}});
-    await until('capture ready',()=>c.captureButtonText()==='Stop capture');
-    assert.strictEqual(c.captureText(), 'Capture: On');
-    c.capture();await until('stop sent',()=>patch.count('capture-stop')===1);
-    assert.strictEqual(patch.count('apply'),0);
-    patch._broadcast({ev:'capture',capture:{state:'restore_failed',error:'daemon unavailable'}});
-    await until('restore failure visible',()=>c.captureText()==='Capture: Failed');
     c.close();
 });
 
@@ -159,7 +141,6 @@ test('the map follows the stream; the app sends the render nothing for it', asyn
     assert.deepStrictEqual(render.received, [], 'no command to the render');
     assert.strictEqual(c.show, undefined);
     assert.strictEqual(c.stop, undefined);
-    /* The DLT capture window is the Capture button's alone. */
     assert(!patch.received.some((m) => m.cmd === 'capture-start'), 'the stream does not arm capture');
     assert.strictEqual(SIZE, '1088x480');
     c.close();
@@ -1176,24 +1157,6 @@ test('a failed restart: its own line with a short reason, the limit greys the bu
     c.close();
 });
 
-test('capture texts; capture sends nothing while closing', async (render, patch) => {
-    const c = control();
-    const text = (capture) => { c.captureState = capture; return [c.captureButtonText(), c.captureText()]; };
-    assert.deepStrictEqual(text({ state: 'unavailable' }), ['Start capture', 'Capture: Unavailable']);
-    assert.deepStrictEqual(text({ state: 'closed' }), ['Start capture', 'Capture: Off']);
-    assert.deepStrictEqual(text({ state: 'opening' }), ['Stop capture', 'Capture: Starting…']);
-    assert.deepStrictEqual(text({ state: 'open' }), ['Stop capture', 'Capture: On']);
-    assert.deepStrictEqual(text({ state: 'closing' }), ['Start capture', 'Capture: Stopping…']);
-    assert.deepStrictEqual(text({ state: 'restore_failed', error: 'daemon unavailable' }), ['Start capture', 'Capture: Failed']);
-    c.open();
-    await until('connected', () => c.connectedPatch());
-    c.captureState = { state: 'closing' };
-    c.capture();
-    await sleep(50);
-    assert.strictEqual(patch.count('capture-start') + patch.count('capture-stop'), 0);
-    c.close();
-});
-
 test('a map-only status event keeps the Android Auto line', async (render, patch) => {
     const c = control();
     c.open();
@@ -1272,58 +1235,6 @@ test('render unreachable while patched', async (render, patch) => {
     await until('map unavailable', () => c.statusText() === 'Status: Patched' && c.mapText() === 'Cluster map: Unavailable');
     assert.strictEqual(c.connectedRender(), false);
     c.close();
-});
-
-test('logs: before the logs service runs, unavailable and nothing to save', async () => {
-    const l = new LogsControl({ path: LSOCK, retryMs: 50 });
-    l.open();
-    assert.strictEqual(l.statusText(), 'Saved logs: Connecting…');
-    await until('absent', () => l.socket.link === 'absent');
-    assert.strictEqual(l.statusText(), 'Saved logs: Unavailable');
-    assert.strictEqual(l.canSave(), false);
-    assert.strictEqual(l.url(), null);
-    assert.strictEqual(l.urlText(), 'Address: —');
-    assert.deepStrictEqual(l.rows(), ['', '', '', '', '']);
-    l.close();
-});
-
-test('logs: Save logs saves once, then lists the archive; the address and QR text follow the service', async () => {
-    const logs = new FakeLogs(LSOCK);
-    await logs.listen();
-    try {
-        const l = new LogsControl({ path: LSOCK, retryMs: 50 });
-        l.open();
-        await until('state', () => l.state);
-        assert.strictEqual(l.statusText(), 'Saved logs: None');
-        assert.strictEqual(l.urlText(), `Address: ${logs.url}`);
-        assert.strictEqual(l.canSave(), true);
-        l.save();
-        await until('saving', () => l.statusText() === 'Saved logs: Saving…');
-        assert.strictEqual(l.canSave(), false, 'no second save while one runs');
-        await until('saved', () => l.statusText() === 'Saved logs: 1');
-        assert.strictEqual(logs.count('save'), 1);
-        assert(/^woc-logs-\d{8}T\d{6}Z\.tar\.gz · 412 KB$/.test(l.rows()[0]), l.rows()[0]);
-        assert.deepStrictEqual(l.rows().slice(1), ['', '', '', '']);
-        logs.url = null;
-        logs.announce();
-        await until('hotspot off', () => l.urlText() === 'Address: Wi-Fi hotspot off');
-        assert.strictEqual(l.url(), null);
-        logs.failWith = 'no-space';
-        l.save();
-        await until('no space', () => l.statusText() === 'Saved logs: Not enough space');
-        logs.failWith = 'too-large';
-        l.save();
-        await until('too large', () => l.statusText() === 'Saved logs: Too large to save');
-        l.close();
-        await until('closed', () => logs._clients.size === 0);
-        assert.strictEqual(l.state, null);
-        l.save();
-        await sleep(50);
-        assert.strictEqual(logs.count('save'), 3, 'nothing sent once closed');
-    } finally {
-        await logs.close();
-        try { fs.unlinkSync(LSOCK); } catch (e) { /* gone */ }
-    }
 });
 
 test('full view: the render takes the controls with patchd gone, and a size press while off picks a mode', async (render) => {

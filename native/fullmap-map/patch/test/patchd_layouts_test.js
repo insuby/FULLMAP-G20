@@ -6,8 +6,7 @@
  * lists it; an app registers a layout at runtime through
  * js/cluster_map_layouts.js (the claim file made as its own uid), clears
  * it; a registration naming another app's id is refused; the status's
- * layouts_pending false with no phone; the logs ring carries the layouts
- * and the last claim's outcome; a registration of 8000 layouts goes through,
+ * layouts_pending false with no phone; a registration of 8000 layouts goes through,
  * one longer than a layout-set line may be is answered with why, and a
  * command line too long is answered and skipped on a connection that
  * stays. */
@@ -22,12 +21,11 @@ var helper = require('../../js/cluster_map_layouts.js');
 var PATCHD = path.join(__dirname, '..', 'patchd.js');
 var dir = tmp.dir();
 var SOCK = path.join(dir, 'sock', 'patch.sock');
-var LOGS_SOCK = path.join(dir, 'sock', 'logs.sock');
 var varopt = path.join(dir, 'var', 'opt'), pub = path.join(varopt, 'public');
 var reg = path.join(pub, 'oap', 'oap_12201', 'data', 'apps'), deploy = path.join(varopt, 'mgu-deploy');
 var wocRoot = path.join(dir, 'woc'), run = path.join(dir, 'run');
 var me = process.getuid();
-function write(f, t) { fs.mkdirSync(path.dirname(f), { recursive: true }); fs.writeFileSync(f, typeof t === 'string' ? t : JSON.stringify(t)); }
+function write(f, t) { tmp.mkdirp(path.dirname(f)); fs.writeFileSync(f, typeof t === 'string' ? t : JSON.stringify(t)); }
 function app(id, uid, layouts) {
     write(path.join(reg, id + '.json'), { userId: uid });
     var src = path.join(pub, 'oap', 'oap_' + uid, 'source');
@@ -39,19 +37,18 @@ var TALL = { name: 'tall', w: 1088, h: 720, safe: { w: 600, h: 600, x: 244, y: 6
 app('com.ex.decl', me + 5, [WIDE]);
 app('com.ex.me', me);
 write(path.join(deploy, 'state.json'), { apps: {} });
-fs.mkdirSync(wocRoot, { recursive: true });
-fs.mkdirSync(run, { recursive: true });
+tmp.mkdirp(wocRoot);
+tmp.mkdirp(run);
 write(path.join(dir, 'mounts'), 'none ' + pub + ' ecryptfs rw 0 0\n');
 
 var ENV = Object.assign({}, process.env, {
-    WOC_PATCH_SOCK: SOCK, WOC_PATCH_LOGS_SOCK: LOGS_SOCK, WOC_PATCH_GROUP: '', WOC_PATCH_LOGS_GROUP: '',
+    WOC_PATCH_SOCK: SOCK, WOC_PATCH_GROUP: '',
     WOC_LOCAL_CONF: path.join(dir, 'local.conf'), WOC_STATE_DIR: dir,
     WOC_CARPLAY: path.join(dir, 'no-carplay'), WOC_STREAM_STATE: path.join(dir, 'no-stream.json'),
     WOC_RESYNC_FILE: path.join(dir, 'resync.json'), WOC_RECMGR_CONF: path.join(dir, 'no-recmgr'),
     WOC_RECMGR_AT_BOOT: path.join(dir, 'no-recmgr-at-boot.json'), WOC_PROC_STAT: path.join(dir, 'no-stat'),
     WOC_BOOT_ID: path.join(dir, 'no-boot-id'), WOC_MOUNT: path.join(dir, 'no-mount'),
-    WOC_PROC_MOUNTS: path.join(dir, 'no-mounts'), WOC_CAPTURE_SOCK: path.join(dir, 'no-capture.sock'),
-    WOC_DLT_RECEIVE: path.join(dir, 'no-dlt-receive'), WOC_DLT_RETRY_MS: '600000',
+    WOC_PROC_MOUNTS: path.join(dir, 'no-mounts'),
     WOC_REMOUNT_LOCK: path.join(dir, 'remount.lock'),
     WOC_VAROPT: varopt, WOC_PUBLIC: pub, WOC_DEPLOY: deploy, WOC_LAYOUT_ROOT: wocRoot, WOC_LAYOUT_RUN: run,
     WOC_MOUNTS: path.join(dir, 'mounts'), WOC_CLAIMS_DIR: path.join(dir, 'claims')
@@ -62,9 +59,9 @@ p.stdout.on('data', function (d) { out += d; });
 p.stderr.on('data', function (d) { out += d; });
 
 function sleep(ms) { return new Promise(function (r) { setTimeout(r, ms); }); }
-function ask(obj, want, sock) {
+function ask(obj, want) {
     return new Promise(function (resolve, reject) {
-        var s = net.connect(sock || SOCK), buf = '';
+        var s = net.connect(SOCK), buf = '';
         s.setEncoding('utf8');
         s.on('connect', function () { s.write(JSON.stringify(obj) + '\n'); });
         s.on('data', function (d) {
@@ -116,9 +113,6 @@ function catalogue() { try { return fs.readFileSync(path.join(wocRoot, 'layouts'
     ok('a bad layout refused with the reason, the last ones kept', e && /w must be/.test(e.message) && /com.ex.me\/tall/.test(catalogue()), e && e.message);
     var st = await ask({ cmd: 'status' }, function (m) { return m.ev === 'status'; });
     ok('status: layouts_pending false with no phone', st.layouts_pending === false, JSON.stringify(st.layouts_pending));
-    var logs = await ask({ cmd: 'logs' }, function (m) { return m.ev === 'logs'; }, LOGS_SOCK);
-    ok('the logs ring: the catalogue and the last claim\'s outcome', logs.layouts && logs.layouts.catalogue.layouts.indexOf('com.ex.me/tall') >= 0 &&
-       logs.layouts.claim && logs.layouts.claim.ok === false, JSON.stringify(logs.layouts));
     var many = [];
     for (var k = 0; k < 8000; k++) many.push({ name: ('n' + k + 'x'.repeat(32)).slice(0, 32), w: 1088, h: 720, safe: TALL.safe });
     e = await register('com.ex.me', many);
@@ -151,6 +145,15 @@ function catalogue() { try { return fs.readFileSync(path.join(wocRoot, 'layouts'
     var lateReply = await ask(late, function (m) { return m.ev === 'layout-claim' || m.ev === 'refused' || m.ev === 'layout-set-reply'; });
     ok('a layout-set longer than 65536 characters with its "cmd" last: taken as a layout-set',
        JSON.stringify(late).length > 65536 && lateReply.ev === 'layout-claim', JSON.stringify(lateReply).slice(0, 200));
+    var limit = { cmd: 'layout-set', owner: 'com.ex.me', layouts: [TALL], padding: '' };
+    limit.padding = 'x'.repeat(1048576 - JSON.stringify(limit).length);
+    var atLimit = await ask(limit, function (m) { return m.ev === 'layout-claim' || m.ev === 'refused'; });
+    ok('a full-size layout-set fits without counting the newline', atLimit.ev === 'layout-claim');
+    limit.padding += 'x';
+    var overLimit = await ask(limit, function (m) { return m.ev === 'layout-claim' || m.ev === 'refused'; });
+    ok('one character over the limit is refused before parsing and the catalogue stays intact',
+       overLimit.ev === 'refused' && overLimit.cmd === null && /1048576/.test(overLimit.reason) &&
+       catalogue().split('\nlayout com.ex.me/').length === 8001);
     var longStatus = await ask({ x: 'y'.repeat(70000), cmd: 'layouts' }, function (m) { return m.ev === 'refused' || m.ev === 'layouts-reply'; });
     ok('another command longer than 65536 characters with its "cmd" last: refused', longStatus.ev === 'refused' && longStatus.cmd === 'layouts',
        JSON.stringify(longStatus).slice(0, 200));

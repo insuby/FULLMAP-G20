@@ -59,7 +59,6 @@
  *                        a daemon before it)
  *                       {"ev":"reboot-reply","ok":true|false,"reason"}
  *                       {"ev":"refused","cmd","reason"}  a command not taken
- *                       {"ev":"capture","capture":{"state","error"}}
  *                       {"ev":"log"}  ignored here
  *
  *   Pending markers (PENDING_PATH for CarPlay, AA_PENDING_PATH for Android
@@ -363,7 +362,6 @@ class WazeClusterControl extends EventEmitter {
         this._updateRestartPending = false;
         this._wakeTimer = null;
         this._forget();
-        this.captureState = { state: 'unavailable' };
         this.renderStatus = null;   /* the render tool's last status while connected */
         this.layoutStatus = null;   /* the cards, as patchd last said */
         this._askedLayout = null;   /* the cards as just asked, until patchd's answer */
@@ -1295,7 +1293,7 @@ class WazeClusterControl extends EventEmitter {
         return ps.state === 'original' ? t('Not patched') : t('Partly patched');
     }
 
-    /* What the cluster displays, independent of the patch status in Logs. */
+    /* What the cluster displays, independent of the patch status in System status. */
     mapText() {
         return t('Cluster map: {0}', this._mapState());
     }
@@ -1577,29 +1575,6 @@ class WazeClusterControl extends EventEmitter {
         }
     }
 
-    /* ---- capture ---- */
-    canCapture() {
-        return this.connectedPatch() && !this._restartRequested && this.captureState.state !== 'closing';
-    }
-
-    capture() {
-        if (this.canCapture()) {
-            const active = ['opening', 'open'].includes(this.captureState.state);
-            this.patch.send({ cmd: active ? 'capture-stop' : 'capture-start' });
-        }
-    }
-
-    captureButtonText() {
-        return ['opening', 'open'].includes(this.captureState.state) ? t('Stop capture') : t('Start capture');
-    }
-
-    captureText() {
-        const s = this.captureState;
-        const value = s.state === 'unavailable' ? t('Unavailable') : s.state === 'open' ? t('On') : s.state === 'opening' ? t('Starting…')
-            : s.state === 'closing' ? t('Stopping…') : s.error ? t('Failed') : t('Off');
-        return t('Capture: {0}', value);
-    }
-
     /* ---- internals ---- */
     /* A pending marker's action, or null; one with an earlier boot's id is
      * done. /dev/shm starts empty at every boot, so one without a boot id is
@@ -1725,10 +1700,7 @@ class WazeClusterControl extends EventEmitter {
     }
 
     _onPatch(msg) {
-        if (msg.ev === 'capture') {
-            this.captureState = msg.capture;
-            this.emit('change');
-        } else if (msg.ev === 'status') {
+        if (msg.ev === 'status') {
             /* A map-only event (no aa) keeps the last Android Auto status. */
             const prev = this.patchStatus;
             const status = this._fromOlder(msg, prev);

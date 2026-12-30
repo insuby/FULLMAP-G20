@@ -581,7 +581,7 @@
         },
         "39": {
           "type": "button",
-          "name": "wocLogs",
+          "name": "wocSystem",
           "properties": {
             "Visible": {
               "value": 1,
@@ -595,7 +595,7 @@
           "rows": [
             {
               "Text": {
-                "value": "Logs",
+                "value": "System status",
                 "type": "Text"
               }
             }
@@ -671,7 +671,7 @@
     },
     "2": {
       "type": "state",
-      "name": "ST_OnlineApps_FullmapLogs",
+      "name": "ST_OnlineApps_FullmapSystem",
       "properties": {
         "ParentState": {
           "value": 1,
@@ -681,7 +681,7 @@
       "components": {
         "80": {
           "type": "title",
-          "name": "wocLogsTitle",
+          "name": "wocSystemTitle",
           "properties": {
             "Visible": {
               "value": 1,
@@ -691,7 +691,7 @@
           "rows": [
             {
               "Text": {
-                "value": "SID_WOC_LOGS",
+                "value": "SID_WOC_SYSTEM",
                 "type": "StringId"
               }
             }
@@ -875,302 +875,6 @@
                 "type": "Text"
               }
             }
-          ]
-        },
-        "37": {
-          "type": "button",
-          "name": "wocCapture",
-          "properties": {
-            "Visible": {
-              "value": 0,
-              "type": "UInt"
-            },
-            "Focusable": {
-              "value": 3,
-              "type": "UInt"
-            }
-          },
-          "rows": [
-            {
-              "Text": {
-                "value": "Start capture",
-                "type": "Text"
-              }
-            }
-          ]
-        },
-        "38": {
-          "type": "label",
-          "name": "wocCaptureStatus",
-          "properties": {
-            "Visible": {
-              "value": 0,
-              "type": "UInt"
-            },
-            "Focusable": {
-              "value": 0,
-              "type": "UInt"
-            }
-          },
-          "rows": [
-            {
-              "Text": {
-                "value": "Capture: Unavailable",
-                "type": "Text"
-              }
-            }
-          ]
-        },
-        "81": {
-          "type": "button",
-          "name": "wocLogsSave",
-          "properties": {
-            "Visible": {
-              "value": 1,
-              "type": "UInt"
-            },
-            "Focusable": {
-              "value": 3,
-              "type": "UInt"
-            }
-          },
-          "rows": [
-            {
-              "Text": {
-                "value": "Save logs",
-                "type": "Text"
-              }
-            }
-          ]
-        },
-        "82": {
-          "type": "label",
-          "name": "wocLogsStatus",
-          "properties": {
-            "Visible": {
-              "value": 1,
-              "type": "UInt"
-            },
-            "Focusable": {
-              "value": 0,
-              "type": "UInt"
-            }
-          },
-          "rows": [
-            {
-              "Text": {
-                "value": "Saved logs: Connecting…",
-                "type": "Text"
-              }
-            }
-          ]
-        },
-        "83": {
-          "type": "label",
-          "name": "wocLogsQr",
-          "properties": {
-            "Visible": {
-              "value": 0,
-              "type": "UInt"
-            },
-            "Focusable": {
-              "value": 0,
-              "type": "UInt"
-            }
-          },
-          "rows": [
-            {}
-          ]
-        },
-        "84": {
-          "type": "label",
-          "name": "wocLogsUrl",
-          "properties": {
-            "Visible": {
-              "value": 1,
-              "type": "UInt"
-            },
-            "Focusable": {
-              "value": 0,
-              "type": "UInt"
-            }
-          },
-          "rows": [
-            {
-              "Text": {
-                "value": "Address: —",
-                "type": "Text"
-              }
-            }
-          ]
-        },
-        "85": {
-          "type": "label",
-          "name": "wocLogsRow1",
-          "properties": {
-            "Visible": {
-              "value": 0,
-              "type": "UInt"
-            },
-            "Focusable": {
-              "value": 0,
-              "type": "UInt"
-            }
-          },
-          "rows": [
-            {
-              "Text": {
-                "value": "",
-                "type": "Text"
-              }
-            }
-          ]
-        },
-        "86": {
-          "type": "label",
-          "name": "wocLogsRow2",
-          "properties": {
-            "Visible": {
-              "value": 0,
-              "type": "UInt"
-            },
-            "Focusable": {
-              "value": 0,
-              "type": "UInt"
-            }
-          },
-          "rows": [
-            {
-              "Text": {
-                "value": "",
-                "type": "Text"
-              }
-            }
-          ]
-        },
-        "87": {
-          "type": "label",
-          "name": "wocLogsRow3",
-          "properties": {
-            "Visible": {
-              "value": 0,
-              "type": "UInt"
-            },
-            "Focusable": {
-              "value": 0,
-              "type": "UInt"
-            }
-          },
-          "rows": [
-            {
-              "Text": {
-                "value": "",
-                "type": "Text"
-              }
-            }
-          ]
-        },
-        "88": {
-          "type": "label",
-          "name": "wocLogsRow4",
-          "properties": {
-            "Visible": {
-              "value": 0,
-              "type": "UInt"
-            },
-            "Focusable": {
-              "value": 0,
-              "type": "UInt"
-            }
-          },
-          "rows": [
-            {
-              "Text": {
-                "value": "",
-                "type": "Text"
-              }
-            }
-          ]
-        },
-        "89": {
-          "type": "label",
-          "name": "wocLogsRow5",
-          "properties": {
-            "Visible": {
-              "value": 0,
-              "type": "UInt"
-            },
-            "Focusable": {
-              "value": 0,
-              "type": "UInt"
-            }
-          },
-          "rows": [
-            {
-              "Text": {
-                "value": "",
-                "type": "Text"
-              }
-            }
-          ]
-        },
-        "412": {
-          "type": "checkBox",
-          "name": "wocLogsUsb",
-          "properties": {
-            "Visible": {
-              "value": 1,
-              "type": "UInt"
-            },
-            "Focusable": {
-              "value": 3,
-              "type": "UInt"
-            }
-          },
-          "rows": [
-            {
-              "Text": {
-                "value": "Logs to USB",
-                "type": "Text"
-              },
-              "eParam_RowSelected": {
-                "value": false,
-                "type": "Bool"
-              }
-            }
-          ]
-        },
-        "425": {
-          "type": "button",
-          "name": "wocLogsSend",
-          "properties": {
-            "Visible": { "value": 0, "type": "UInt" },
-            "Focusable": { "value": 3, "type": "UInt" }
-          },
-          "rows": [
-            { "Text": { "value": "Send logs to developer", "type": "Text" } }
-          ]
-        },
-        "426": {
-          "type": "label",
-          "name": "wocLogsSendInfo",
-          "properties": {
-            "Visible": { "value": 0, "type": "UInt" },
-            "Focusable": { "value": 0, "type": "UInt" }
-          },
-          "rows": [
-            { "Text": { "value": "", "type": "Text" } }
-          ]
-        },
-        "427": {
-          "type": "label",
-          "name": "wocLogsSendStatus",
-          "properties": {
-            "Visible": { "value": 0, "type": "UInt" },
-            "Focusable": { "value": 0, "type": "UInt" }
-          },
-          "rows": [
-            { "Text": { "value": "", "type": "Text" } }
           ]
         }
       }
@@ -1969,6 +1673,72 @@
             {
               "Text": {
                 "value": "Enhanced by Atlant",
+                "type": "Text"
+              }
+            }
+          ]
+        },
+        "425": {
+          "type": "label",
+          "name": "wocLocalEvent1",
+          "properties": {
+            "Visible": {
+              "value": 1,
+              "type": "UInt"
+            },
+            "Focusable": {
+              "value": 0,
+              "type": "UInt"
+            }
+          },
+          "rows": [
+            {
+              "Text": {
+                "value": "",
+                "type": "Text"
+              }
+            }
+          ]
+        },
+        "426": {
+          "type": "label",
+          "name": "wocLocalEvent2",
+          "properties": {
+            "Visible": {
+              "value": 1,
+              "type": "UInt"
+            },
+            "Focusable": {
+              "value": 0,
+              "type": "UInt"
+            }
+          },
+          "rows": [
+            {
+              "Text": {
+                "value": "",
+                "type": "Text"
+              }
+            }
+          ]
+        },
+        "427": {
+          "type": "label",
+          "name": "wocLocalEvent3",
+          "properties": {
+            "Visible": {
+              "value": 1,
+              "type": "UInt"
+            },
+            "Focusable": {
+              "value": 0,
+              "type": "UInt"
+            }
+          },
+          "rows": [
+            {
+              "Text": {
+                "value": "",
                 "type": "Text"
               }
             }

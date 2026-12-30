@@ -4,10 +4,7 @@ The part of [Waze on cluster](../../apps/atlanteg_fullmap) that runs in
 the background: it puts the CarPlay or Android Auto map on the instrument
 cluster of a BMW with iDrive 7.
 
-You don't install or use it on its own. The Store installs it with the
-**Waze on cluster** app, and you control it from that app. Settings, what to
-do if the map doesn't show, and how to send logs:
-[Waze on cluster](../../apps/atlanteg_fullmap/README.md).
+The Store installs this engine with the [FULLMAP app](../../apps/atlanteg_fullmap/README.md).
 
 ## For developers
 
@@ -461,8 +458,7 @@ decoder is behind the stream` while it is), the stream (`stream: whole` or
 the detail above), the decoder and the order it outputs in, the last SPS
 (`sps:`, as the log's SPS line), the frame timing since the start (`frames
 ended by the marker bit ...`, as the log's minute line), the late-join
-verdict, the noise filter's tile differences and the renderer's own status. `patchd` answers
-`{"cmd":"logs"}` with CarPlay, AVB and DLT marker lines and its own log.
+verdict, the noise filter's tile differences and the renderer's own status.
 
 Every line the render logs also goes to
 `/var/opt/fullmap-map/log/fullmap-map.log` (`log_file`) with its UTC
@@ -499,78 +495,6 @@ max_dec_frame_buffering 4` (`bitstream_restriction none` without it, `none
 SPS`) and each sequence that starts in another output order than the last
 (`decoder: output in display order from this sequence`, or `decoding
 order`).
-
-For a report, use the app's **Logs** page (below), or run as root on the
-unit `sh /var/opt/fullmap-map/current/collect-logs.sh [-o <folder>]`:
-it writes `woc-logs-<UTC date and time>.tar.gz` into the folder (`/tmp` by
-default) and prints its path. The archive holds both tools' log files
-(fullmap-render's too), the journal lines the journal service keeps, the
-files in `/run/fullmap-render/`, the render's `status.json` and
-`probe.txt`, boot recovery's counter and shutdown record, this boot's
-journal of the render, `patchd`, the boot step, the recovery, capture,
-journal and logs services, fullmap-render and carplay, the list of boots,
-`ls -l` of both tools' folders, their `*.local.conf`, the date and the
-uptime, `wifi.txt`: CarPlay's Wi-Fi band (below), each P2P interface's
-`/proc/net/dev` counters and the kernel's last 60 802.1X and DHCP lines for
-the P2P interfaces (from the journal, else `dmesg`), and what a start the
-head unit reset needs explained (`patch/logs_extra.js`):
-
-- `0-summary.txt` gives the installed versions, firmware, map and renderer
-  state, and recent map transitions or renderer failures. A recorded Store
-  origin is included when present. Missing readings stay unknown.
-- `processes.txt` is sampled once when saving the archive, before reading or
-  compressing the logs. It reports each selected process's share of all CPU
-  cores over about one second, resident memory and swap, with an app label
-  from its registered UID or a service label from its cgroup. It contains no
-  process arguments. `wifi-power.txt` lists up to 40 recognised kernel Wi-Fi
-  or P2P failures and 12 ConnMan P2P failures by timestamp and event type,
-  without the source log's network names, addresses or credentials.
-- `run-fullmap-map-status.json` records the map phase reported to the FULLMAP
-  menu, the last observed Dcsm2 link state and whether the phone stream was
-  active. This distinguishes waiting for the first map picture from waiting
-  for the cluster or an active fullscreen lock.
-- `patch-record-carplay.json`, `patch-record-aapd.json`: the patchers'
-  records (`*.fullmap-patch.json`); `aa-boot-recovery.json`: the aapd boot
-  recovery's counter;
-- `aapd-status.txt`: `aapd_patch.js status` (aapd's build, its edits, the
-  backups, the cluster coding); `coding.txt`: the cluster coding's
-  `KI_KOMBI_VARIANT`, the number only;
-- `deploy.txt`: the deploy tool's version, each tool installed with its
-  version (`/var/opt/<id>/current/component.json`: id, kind, version) and,
-  from the deploy tool's `state.json`, the tools' versions and firmware, the
-  apps' versions, the restarts pending in this boot and the last bounce;
-- `restart-record-<n>-<boot id>-<recmgr|crashhandler>.xml`: recmgr's and
-  the crash handler's restart records, which each deletes at its start. The
-  carplay boot step (`fullmap-map-boot.service`, root, before carplay)
-  copies each it finds into `/var/opt/fullmap-map/restart-records/`
-  (group `systemd-journal`, 2770, files 0640, as the kept journal), named by
-  the boot that found it and numbered in boot order (the clock is not yet
-  set then), VIN-scrubbed and cut to 64 KiB as below, those of the last 5
-  boots kept; with no record it writes nothing, and a failure only logs a
-  line;
-- `restartInfo-recmgr.xml`, `restartInfo-crashhandler.xml`: the same
-  records, should they still be there when the Logs page opens;
-  `recmgr-crashes.txt`: the database file's modification time and the
-  newest 200 rows of recmgr's crash table (`recmgr_stats.db` `Crash`: key,
-  the application's name, crash id; recmgr leaves the rows' time empty and
-  their lifecycle 0), read by the firmware's `sqlite3`
-  read-only (`file:...?mode=ro`) and killed after 2 s; `core-dumps.txt`: the
-  names and times of what the crash handler and the kernel keep of crashes
-  (`coredumps/`, `gpu_hangs/`, `gcd/`, `dlt-cdh/`, `/var/opt/kerneldump`,
-  two levels deep, the newest 100 of each), never the files. These four are
-  under `/var/opt/public`, which only root reads: the logs service's
-  firewall unit, root's, writes them to `/run/fullmap-map-logs` (group
-  `systemd-journal`, 2750, written whole into a new folder and renamed into
-  place) before the logs service starts, so a Save logs has them as they were when the Logs page opened;
-  `collect-logs.sh` run as root reads them itself.
-
-Each of these files is at most 64 KiB, and in each, text shaped like a VIN
-(17 characters) or a short VIN (7) is replaced by `<VIN>`. Left out: the
-coding image itself, recmgr's `UserID` column (7 characters, a short VIN's
-size), the core dumps' and their context files' contents, every other field
-of the deploy tool's `state.json` and component manifests, and the deploy
-tool's and the updater's other files (their tokens, credentials, sources,
-config and backups).
 
 **CarPlay's Wi-Fi band.** The head unit runs two wireless-CarPlay P2P
 groups, one on 5 GHz and one on 2.4 GHz, bridged on `wlan_bridge`
@@ -614,13 +538,14 @@ map size and position.
 
 Sockets: `/dev/shm/fullmap-map/ctl.sock` (the render's status and log,
 and the turn-box switch, group `tm_oap_app`; a connection also starts the
-service),
-`/dev/shm/fullmap-map/patch.sock` (`patchd`, `root:tm_oap_app`, 0660)
-and `/dev/shm/fullmap-map/logs.sock` (the logs service, group
-`tm_oap_app`; a connection starts it). The app's README lists the
-protocols.
+service) and `/dev/shm/fullmap-map/patch.sock` (`patchd`, `root:tm_oap_app`, 0660).
 
-### Logs
+### Local diagnostics
+
+The engine keeps the local journal and recovery state on the head unit.
+It does not package diagnostic archives, start a diagnostic trace,
+serve a log download page, export logs to USB or upload reports.
+The Store manages its own usage statistics separately.
 
 **The journal service** (`fullmap-map-journal.service`,
 `patch/journal_keep.js`) keeps the tools' part of the journal on
@@ -658,39 +583,6 @@ met only by a fault flooding the journal, and the files hold hours. A start
 writes what this boot logged after the newest line the files hold, all of it
 when this boot has no such line, then follows from the last entry's journal
 cursor, as does a journalctl started again; nothing depends on the clock.
-
-**Save logs** on the app's Logs page asks the logs service
-(`fullmap-map-logs.service`, `patch/logs.js`) for an archive: with at
-least 64 MiB free on `/var/opt` it runs `collect-logs.sh -o
-/var/opt/fullmap-map/saved`. An archive over 16 MiB is deleted, then the
-oldest ones until at most 5 are left, together at most 20 MiB. One save
-runs at a time, at most one every 10 s.
-
-**Download.** The logs service serves the saved archives to a phone or a
-laptop on the car's Wi-Fi hotspot, at `http://<wlan_bridge's
-address>:8475/<token>/` (on the car `172.16.222.97`), which the Logs page
-shows as text and as a QR code. The page lists the archives, each a
-download. The token is 128 random bits, new at each start of the service;
-another path, a wrong token or another `Host` is refused, and 10 wrong
-tokens or 120 requests in a minute lock a client address out for the rest
-of it, which may download two archives at a time. It serves only GET and
-HEAD of the archives, no folder, link or other file.
-
-The logs service starts when the app opens the Logs page (its socket) and
-stops by itself 10 s after the page is closed, or 15 minutes after the last
-Save logs if that is later. It listens only on `wlan_bridge`'s address while
-it has one, checked every 5 s. It starts `fullmap-map-logs-fw.service`
-(root, `logs_fw.js`) first and stops it with itself (`BindsTo`): that makes
-`saved/`, removes any rule tagged `fullmap-map-logs` from the firewall's
-`ip filter input` chain and keeps one at its top, `iifname "wlan_bridge"
-tcp dport 8475 accept`, checked every 30 s and put back after a ruleset
-load, and removes it when it stops, however it stopped (`ExecStopPost`).
-From its second check on, a logs service neither running nor starting (its
-start limit refused it) ends it too, the rule removed. A unit without that
-chain gets none.
-
-Every OAP app is in `tm_oap_app` and can use the logs socket, as it can
-`patch.sock`; the token keeps out the other devices on the hotspot.
 
 ### Map size and upload
 
@@ -945,10 +837,8 @@ over a file of its own build. **Never `systemctl stop` or `restart` aapd.**
   left as it is. Each file is written with its original's mode and owner whatever
   the umask. A removal of the tool fails while an edit of ours still reads in
   carplay or aapd, so the tool stays with its recovery until it is undone.
-- `patchd` runs as root. It accepts only `apply` (panel `high|mid`, mode
-  `avb|udp|fifo`), `revert`, `aa-apply`, `aa-revert`, `aa-density` and
-  `aa-card` (one of the fixed values, at most one change every 10 s), `reboot`, `status`,
-  `logs` and the capture commands; no value reaches a shell or a path. It
+- `patchd` runs as root and handles map settings, service status,
+  patch requests and pending restarts over its local socket. It
   checks `/` is read-only again after every write. It applies no patch and
   restarts nothing on its own. `reboot` is honoured only while a change is
   pending, one at a time, and at most once every 10 minutes.
@@ -961,54 +851,15 @@ over a file of its own build. **Never `systemctl stop` or `restart` aapd.**
   kills or restarts anything. Its shutdown record is a drop-in for
   `var-opt-ro.service`, removed with the tool.
 - No debug arming: the services are normal units whitelisted in recmgr.
-- The journal and logs services run as dynamic users (`DynamicUser`, a
-  read-only file system but their folder) in `systemd-journal`, the group
-  that reads the journal and owns `journal/` and `saved/` (mode 2770). Root
-  runs only in node, which the crash handler's list names (the journal
-  folder's creation, a `+` command, which systemd gives no limits), and in
-  the firewall unit (also the read-only snapshot of BMW's crash records for
-  Save logs, its `sqlite3` with the unit's limits). None of the units is
-  ordered against a head-unit unit, and no head-unit unit or boot target
-  waits for the services: a timer starts the journal service, a socket the logs service, the logs service
-  the firewall unit; `timers.target` and `sockets.target` wait only for the
-  timer's and the socket's own start. They restart after a failure (10 s
-  apart, at most 10 starts in 10 minutes). The journal and logs services run
-  at nice 19 with idle I/O and 64 CPU shares, within 20% and 50% of a CPU
-  and 96 and 160 MiB; the firewall unit at nice 10, within 50% of a CPU and
-  64 MiB. All three dump no core for the crash handler (`LimitCORE=1`, which
-  their children such as `journalctl`, `nft` and `sqlite3` inherit).
+- A timer starts the local journal service independently of the map.
+  It runs under a dynamic user in the `systemd-journal` group, with
+  low CPU and I/O priority, limited memory and bounded retries.
 - Nothing is mapped on the cluster before the stream's first non-blank
   picture, once its picture has stayed blank for `blank_ms`, or after the
   frames stop. The map never alters the gauges' data.
 - The render runs as `hmi_5000` with the groups `video` (the DRM render
   node), `mgu_ufipc` (the AVB bridge's shared memory; the receiver fails
   without it) and `tm_oap_app` (the renderer's socket).
-
-### Diagnostic capture
-
-CarPlay's projection-config markers are on DLT only during a phone
-connection. Press **Start capture** on the app's Logs page, then reconnect
-the phone; the window lasts up to 5 minutes and **Stop capture** ends it
-early. `patchd` keeps the markers until it restarts. The capture service is
-a root service, so it starts only after a reboot following its install.
-
-`fullmap-map-capture.service` sends BMW's DLT control request (service
-`0xf13`, as `dlt-control -u -z 1`) over `/run/dlt-files/dlt-ctrl.sock`, waits
-for the acknowledgement and checks the TCP 3490 listener through procfs. A
-default log level below INFO (the log-and-trace manager sets OFF whenever it
-turns tracing off) is set to INFO for the window (service `0x11`, as
-`dlt-control -u -d 4`); otherwise most applications send nothing. It never
-edits DLT configuration or restarts CarPlay. It refuses unless a DLT client is
-registered, the listener is closed and the newest mode record in
-`/run/logntrace/` says unambiguously whether tracing was OFF or BUFFER: the
-daemon's (`<lifecycle>_dltd.idlt`) or the log-and-trace manager's
-(`<lifecycle>_LTM.idlt`, after a resume often the only one), which must agree
-with the daemon's newest. It records ownership under `/run/fullmap-dlt-capture`
-before changing anything, and restores the recorded mode and default log level
-at the deadline, on stop and in `ExecStopPost` (also after SIGKILL). A failed
-restore shows as `restore_failed` in the app, is retried every 5 s and blocks
-a new capture. DLT is shared ECU-wide: restoring closes its TCP clients, and no
-other tracing tool should run during a capture.
 
 ### Verified, and open
 
@@ -1029,11 +880,10 @@ no guidance metadata, so this shows map pixels, not data-driven directions.
 
 ```sh
 make test                         # host tests: NAL, RTP, keyframe wait, the turn-box setting, the map
-                                  # feed against fullmap-render, the renderer's kit, patch/patchd/recovery/DLT,
-                                  # the journal and logs services
+                                  # feed against fullmap-render, the renderer's kit, patch/patchd/recovery,
+                                  # the local journal service
 make test-x86                     # the C++ tests with the unit's toolchain in Docker (SSE2 paths)
 make target                       # build/target/fullmap-map in Docker, imports checked
-make test-firmware ROOTFS=<dir>   # DLT capture against the unit's own dlt-daemon in Docker
 ```
 
 `CR` names fullmap-render's tree, `../fullmap-render` by default. Its tree
@@ -1051,8 +901,7 @@ unit's `/usr/bin/aapd` (aapd 22.39.3) and `/etc/aapd.conf` named by
 `AAPD_BIN` and `AAPD_CONF`, and `aapd_locate_test.js` against `AAPD_BIN`
 and the other aapd builds in `AAPD_BINS` (paths separated by `:`); both
 are skipped without them. The repository
-carries no BMW binary. `test-firmware` runs the unit's own dlt-daemon, libdlt and
-dlt-receive from `ROOTFS`, an extracted root file system of the unit.
+carries no BMW binary.
 
 ### Offline panel bench and F40 profile
 

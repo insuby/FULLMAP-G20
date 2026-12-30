@@ -37,12 +37,11 @@ const DYNAMIC = {
     'waze_cluster_control.js': ['t(FULLVIEW_MODE_WORDS[m])',
         't(FULLVIEW_COMPAT_WORDS[s.fullview_compatibility] || FULLVIEW_COMPAT_WORDS.unknown)',
         't(RESTART_FAILED[r.code] || RESTART_FAILED.error)'],
-    'logs_control.js': ['t(ERRORS[s.error] || ERRORS.failed)'],
     'atlanteg_fullmap.js': ['t(MODE_WORDS[mode])',
         't(CARD_NAME_WORDS[name])', 't(CARD_PRESET_WORDS[name])', 't(CARD_NAME_WORDS[name])']
 };
 const MODULES = JSON.parse(fs.readFileSync(path.join(HERE, 'mgu-app.json'), 'utf8')).modules
-    .filter((m) => !/locales\.js$|i18n\.js$|qrcodegen\.js$/.test(m));
+    .filter((m) => !/locales\.js$|i18n\.js$/.test(m));
 MODULES.forEach((m) => {
     const name = path.basename(m);
     const s = fs.readFileSync(path.join(HERE, m), 'utf8');
@@ -66,10 +65,9 @@ Object.values(require(path.join(SRC, 'waze_cluster_control.js')).FULLVIEW_MODE_W
 Object.values(require(path.join(SRC, 'waze_cluster_control.js')).FULLVIEW_COMPAT_WORDS).forEach((w) => used.add(w));
 Object.values(require(path.join(SRC, 'waze_cluster_control.js')).CARD_NAME_WORDS).forEach((w) => used.add(w));
 Object.values(require(path.join(SRC, 'waze_cluster_control.js')).CARD_PRESET_WORDS).forEach((w) => used.add(w));
-Object.values(require(path.join(SRC, 'logs_control.js')).ERRORS).forEach((w) => used.add(w));
 Object.values(locales.RHMI_TEXTS).forEach((w) => used.add(w));
 ok(used.size > 40, `the app's words (${used.size})`);
-['Status: {0}', 'Patched', 'Restart: {0}', 'Save logs', 'FULLMAP', 'the head unit stayed on', 'Not enough space', 'HUD map: {0}', 'Move left']
+['Status: {0}', 'Patched', 'Restart: {0}', 'System status', 'FULLMAP', 'the head unit stayed on', 'HUD map: {0}', 'Move left']
     .forEach((w) => ok(used.has(w), `"${w}" is a key`));
 
 /* ---- each locale ---- */

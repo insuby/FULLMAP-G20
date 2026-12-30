@@ -14,7 +14,7 @@
  *
  * into src/locales.js, one of the app's modules, and the RHMI text files
  * (rhmiData/variantGroups/Common/texts of the staged tree): the string ids
- * the HMI shows itself (RHMI_TEXTS: the tile's name, the Logs page's
+ * the HMI shows itself (RHMI_TEXTS: the tile's name, the System status page's
  * title), en_GB.json and en_US.json in English and those each language
  * names in its words, English where it has none.
  *
@@ -32,7 +32,7 @@ const TEXTS = path.join(TREE, 'rhmiData', 'variantGroups', 'Common', 'texts');
 /* The string ids of application.json and uiDescription.json, in English. */
 const RHMI_TEXTS = {
     SID_WOC_TITLE: 'FULLMAP',
-    SID_WOC_LOGS: 'Logs',
+    SID_WOC_SYSTEM: 'System status',
     SID_WOC_CARDS: 'Widgets',
     SID_WOC_HUD: 'HUD'
 };

@@ -12,10 +12,7 @@
  * binary takes effect when carplay next starts: patchd restarts carplay only
  * when recmgr loaded a carplay restart entry this boot and systemd loaded the
  * tool's carplay.service drop-in (restartCarplay), else at the next head-unit
- * start. It applies no patch on its own. Explicit
- * capture commands go to a separately supervised DLT helper; its reader runs
- * only while a capture is open. Reading logs does
- * not change tracing mode. It also reads which Wi-Fi band wireless CarPlay
+ * start. It applies no patch on its own. It also reads which Wi-Fi band wireless CarPlay
  * runs on (wifi_band.js), from wpa_supplicant's D-Bus, which only root may
  * use, and reports it in its status.
  *
@@ -39,8 +36,6 @@
  *                                   or Android Auto's, is pending; never
  *                                   stops/restarts carplay or aapd.
  *                                   reboot-reply carries ok/reason.
- *                  {"cmd":"logs"}   carplay + marker + avb log lines, dlt-receive health, patchd log
- *                                   (to the asker, read-only)
  *                  {"cmd":"cluster","on":0|1}
  *                  {"cmd":"hud","on":0|1}
  *                  {"cmd":"hud-size","hud_width_pct":0|20..100}   (over 85 saved as 85)
@@ -98,9 +93,6 @@
  *                                   profile-own-reply) carries ok, id, own, the
  *                                   settings in effect and changed (the render
  *                                   is to be moved to them) or reason.
- *                  {"cmd":"capture-start"|"capture-stop"|"capture-status"}
- *                                   (capture-reply to the asker; every client gets
- *                                   ev capture, also once a second)
  *   patchd -> app  {"ev":"status","state":...,"panel":...,"mode":...,"res":...,"safe":...,"reason":...,"carplay":...,
  *                   "pending":...,"conflict":...,"removable":...,"busy":...,"restart":...,"aa":...}
  *                    state: original | patched | unknown | busy | error
@@ -745,66 +737,9 @@ function profileCmd(msg, sock) {
     restored = false;
 }
 var statusInFlight = false;  /* coalesce the carplay_patch status spawns */
-var MAX_LINE = 64 * 1024;    /* drop a client that floods without a newline */
-var LAYOUT_SET_MAX = 1024 * 1024;
-
-/* A ring of recent carplay log lines (carplay.service's journal and, by marker,
- * DLT), so the remote diagnostic endpoint can say why "no map" happened without
- * an HMI screenshot. The lines that matter are flagged (the verified carplay
- * 22.28.3 strings; on DLT any app's line with one of them counts). */
-var CARPLAY_RING = 600;
-var carplayLines = [];
-/* The marker lines alone, in their own ring, so the few projection-config
- * markers are not evicted from carplayLines by journal volume over a long
- * capture window before the diagnostics are pulled. */
-var MARKER_RING = 500;   /* generous: markers are small, and some patterns are broad */
-var markerLines = [];
-function pushCarplay(entry) {
-    carplayLines.push(entry);
-    if (carplayLines.length > CARPLAY_RING) carplayLines.shift();
-    if (entry.marker) {
-        markerLines.push(entry);
-        if (markerLines.length > MARKER_RING) markerLines.shift();
-    }
-}
-var CARPLAY_MARKERS = [
-    /* start() preconditions: the variant gate and the advert run only after
-     * ConfigCollector has every required property and configInitialized fires;
-     * without these lines the gate/advert lines below never appear. */
-    'Not all required properties present',                         /* ConfigCollector waiting */
-    'configInitialized',                                            /* start() about to run */
-    'setupDisplaysConfiguration',                                  /* the /info advert builder */
-    'Kombi variant is =',                                           /* Edit 1 took effect */
-    'Head-Unit does not support Alternate Displays feature.',       /* patch not active */
-    'Adding display:',                                              /* 2 = alt display advertised */
-    'The provided IC variant does not support 2nd video screen',    /* ICSafeArea refused */
-    'Resolution =',                                                 /* ICSafeArea built a config */
-    'Alternate Displays feature not supported by Mobile Device.',   /* the phone declined */
-    'Projection Bridge successfully configured',                   /* sink accepted */
-    'Projection Bridge configuration failed',                      /* sink rejected/open failed */
-    'ShowUI', 'instrumentcluster', 'StopUI', 'ForceKeyframe', 'setStreamStatus',
-];
-function isMarker(line) {
-    for (var i = 0; i < CARPLAY_MARKERS.length; i++)
-        if (line.indexOf(CARPLAY_MARKERS[i]) >= 0) return true;
-    return false;
-}
-
-/* AVB log lines (the streamhandler's journal and, by marker, DLT), for the "avb"
- * test mode (stock sink): does
- * the CarPlay->Kombi video talker (AVB_MGU_CarPlay_Kombi, stream 0x301a9ee108e)
- * appear/activate? Talker active with 0 FIFO bytes means the phone IS sending
- * and our file:// sink was the culprit; silent means the phone never streams. */
-var avbLines = [];
-var AVB_MARKERS = [
-    '301a9ee',             /* the CarPlay->Kombi video stream id */
-    'CarPlay', 'D14_1722', 'Talker', 'talker', 'TalkerActive',
-];
-function isAvbMarker(line) {
-    for (var i = 0; i < AVB_MARKERS.length; i++)
-        if (line.indexOf(AVB_MARKERS[i]) >= 0) return true;
-    return false;
-}
+var MAX_LINE = 64 * 1024;    /* ordinary commands, excluding the newline */
+var LAYOUT_SET_MAX = 1024 * 1024;    /* hard limit before parsing a command */
+var MAX_CONNECTIONS = 32;
 
 function log(line) {
     var l = '[' + new Date().toISOString() + '] ' + line;
@@ -910,7 +845,7 @@ function writePending(t, action, run, extra) {
 
 /* Read the patcher's state of the target binary. Only one hashing subprocess
  * runs at a time; a caller that arrives while one is in flight gets the last
- * known state (never null), so the status/logs ops always carry a real value. */
+ * known state (never null), so the status replies always carry a real value. */
 function readState(cb) {
     if (statusInFlight) { cb(cachedState); return; }
     statusInFlight = true;
@@ -1371,274 +1306,16 @@ function waitActive(t, tries, cb) {
     });
 }
 
-/* Follow one or more units' journals; onLine(text) decides what to keep. oformat
- * is journalctl's -o value: "cat" is the message only (so content matching does
- * not trip on the unit identifier in the prefix). Respawns if journalctl exits;
- * root reads the journal directly. */
-function followJournal(units, oformat, onLine) {
-    var args = [];
-    units.forEach(function (u) { args.push('-u', u); });
-    args.push('-f', '-o', oformat, '-n', '0');
-    var j;
-    try {
-        j = cp.spawn('journalctl', args, { stdio: ['ignore', 'pipe', 'ignore'] });
-    } catch (e) { log('journalctl spawn failed: ' + e.message); return; }
-    var buf = '';
-    j.stdout.setEncoding('utf8');
-    j.stdout.on('data', function (d) {
-        buf += d;
-        if (buf.length > 1 << 20) buf = buf.slice(-(1 << 16));
-        var i;
-        while ((i = buf.indexOf('\n')) >= 0) {
-            var line = buf.slice(0, i);
-            buf = buf.slice(i + 1);
-            if (line) onLine(line);
-        }
-    });
-    j.on('close', function () { setTimeout(function () { followJournal(units, oformat, onLine); }, 5000); });
-    j.on('error', function (e) { log('journalctl error: ' + e.message); });
-}
-
-/* Keep carplay's journal lines (timestamped), flagging the "no map" markers;
- * the LD_PRELOAD scheduler shim's lines carry nothing about CarPlay. */
-function followCarplayJournal() {
-    followJournal(['carplay.service'], 'short-iso', function (line) {
-        if (line.indexOf('libschedconfig') >= 0) return;
-        pushCarplay({ t: Date.now(), msg: line.slice(0, 4096), marker: isMarker(line) });
-    });
-}
-
-/* Keep only marker lines of the AVB talker's messages (otherwise noisy); -o cat
- * so the match is on the message, not the avbstreamhandler identifier. */
-function followAvbJournal() {
-    followJournal(['avbstreamhandler.service', 'avbsourcesinkcontroller.service'], 'cat', function (line) {
-        if (!isAvbMarker(line)) return;
-        avbLines.push({ t: Date.now(), msg: line.slice(0, 4096) });
-        if (avbLines.length > 400) avbLines.shift();
-    });
-}
-
-/* carplay and the AVB streamhandler log to DLT (BMW's logging bus), not to the
- * journal — the journal carries only the LD_PRELOAD shim's noise — so the gate
- * and advert lines ("Kombi variant is =", "Adding display:", ...) are only on
- * DLT. dlt-receive -a connects to the DLT daemon over TCP and prints each
- * message's ASCII payload (prefixed with its app/context id); root may connect.
- * Lines are routed by content, not app id: carplay's marker strings to
- * carplayLines; the CarPlay->Kombi stream's ids and any AVB talker message to
- * avbLines. Kept lines are copied, so they do not pin the chunk they came from. */
-var DLT_AVB_MARKERS = ['301a9ee', 'CarPlay_Kombi', 'D14_1722', 'alker'];
-function isDltAvbMarker(line) {
-    for (var i = 0; i < DLT_AVB_MARKERS.length; i++)
-        if (line.indexOf(DLT_AVB_MARKERS[i]) >= 0) return true;
-    return false;
-}
-var dltErrorLogged = false;
-function own(s) { return Buffer.from(s, 'utf8').toString('utf8'); }
-
-/* dlt-receive's health, so an empty DLT capture can be told apart from no
- * CarPlay activity. Each start of dlt-receive is a run: its DLT lines, when the
- * first and last arrived, and the last DLT_TAIL chars of its own messages
- * (stderr, and the "[..]~DLT~" / "DLT| " lines its logger may print on stdout,
- * which are not DLT data). failed_runs counts the runs in a row that ended
- * without a DLT line; a DLT line resets it. last_exit is the previous run as it
- * ended. The "logs" reply carries it all as "dlt". The patchd log gets a line
- * when DLT_FAIL_LOG_AFTER runs in a row fail, and when DLT lines arrive for the
- * first time or after such a streak; never one per retry. */
-var DLT_RECEIVE = process.env.WOC_DLT_RECEIVE || 'dlt-receive';
-var DLT_RETRY_MS = parseInt(process.env.WOC_DLT_RETRY_MS, 10) || 5000;
-var DLT_RETRY_MAX_MS = parseInt(process.env.WOC_DLT_RETRY_MAX_MS, 10) || 60000;
-var DLT_TAIL = 1024;
-var DLT_FAIL_LOG_AFTER = 3;
-var dlt = { state: 'idle', runs: 0, failed_runs: 0, run: null, last_exit: null };
-var dltChild = null;
-var dltActive = false;
-var dltEverReceived = false;
-var dltRetryTimer = null;      /* the pending dlt-receive restart */
-var dltStreakLogged = false;   /* a failure streak was logged; log the recovery */
-function isDltClientMsg(line) { return /^\[[\d. ]+\]~DLT~/.test(line) || line.indexOf('DLT| ') === 0; }
-function dltMessage(run, s) { run.messages = own((run.messages + s).slice(-DLT_TAIL)); }
-function dltHow(run) {
-    var how = run.error || (run.signal ? 'signal ' + run.signal : 'exit code ' + run.code);
-    var m = run.messages.replace(/\s+$/, '');
-    m = m.slice(m.lastIndexOf('\n') + 1);
-    return m ? how + ': ' + m.slice(-200) : how;
-}
-function dltReceiving(run, now) {
-    run.first_data = now;
-    dlt.state = 'receiving';
-    if (!dltEverReceived || dltStreakLogged)
-        log('dlt-receive: receiving DLT' + (dltStreakLogged ? ' after ' + dlt.failed_runs + ' failed starts' : ''));
-    dltEverReceived = true;
-    dltStreakLogged = false;
-    dlt.failed_runs = 0;
-}
-function dltEnded(run, code, signal) {
-    run.ended = Date.now();
-    run.code = code;
-    run.signal = signal;
-    dlt.run = null;
-    dlt.last_exit = run;
-    if (run.lines || run.stopped) return;
-    dlt.failed_runs++;
-    if (dlt.failed_runs === DLT_FAIL_LOG_AFTER) {
-        log('dlt-receive: no DLT data from ' + DLT_FAIL_LOG_AFTER + ' starts in a row (last: ' + dltHow(run) +
-            '); backing off, see "dlt" in the logs reply');
-        dltStreakLogged = true;
-    }
-}
-
-/* How long to wait before the next dlt-receive start. A capped doubling delay
- * over consecutive failed starts, from DLT_RETRY_MS up to DLT_RETRY_MAX_MS, so a
- * DLT daemon that never accepts a local client (its socket is not opened at
- * startup) is not respawned every few seconds for the life of the unit; a run
- * that carries DLT data resets failed_runs and so the delay to the base. */
-function dltRetryDelay() {
-    var n = dlt.failed_runs > 0 ? dlt.failed_runs - 1 : 0;
-    var d = DLT_RETRY_MS * Math.pow(2, n < 20 ? n : 20);
-    return d < DLT_RETRY_MAX_MS ? d : DLT_RETRY_MAX_MS;
-}
-
-function followDlt() {
-    if (!dltActive || quitting || dltChild || dltRetryTimer) return;
-    var run = { started: Date.now(), first_data: null, last_data: null, lines: 0, messages: '', error: null };
-    dlt.runs++;
-    dlt.run = run;
-    dlt.state = 'starting';
-    try {
-        dltChild = cp.spawn(DLT_RECEIVE, ['-a', 'localhost'], { stdio: ['ignore', 'pipe', 'pipe'] });
-    } catch (e) {
-        log('dlt-receive spawn failed: ' + e.message + ' (DLT markers unavailable)');
-        run.error = e.message;
-        dltEnded(run, null, null);
-        retryDlt();
-        return;
-    }
-    var j = dltChild;
-    var buf = '';
-    j.stderr.setEncoding('utf8');
-    j.stderr.on('data', function (d) { dltMessage(run, d); });
-    j.stdout.setEncoding('utf8');
-    j.stdout.on('data', function (d) {
-        if (run.stopped) return;
-        buf += d;
-        if (buf.length > 1 << 20) buf = buf.slice(-(1 << 16)); /* a stuck partial line cannot grow unbounded */
-        var now = Date.now();
-        var had = run.lines;
-        var i;
-        while ((i = buf.indexOf('\n')) >= 0) {
-            var line = buf.slice(0, i).replace(/\s+$/, '');
-            buf = buf.slice(i + 1);
-            if (!line) continue;
-            if (isDltClientMsg(line)) dltMessage(run, line + '\n');
-            else run.lines++;
-            if (isMarker(line)) {
-                pushCarplay({ t: Date.now(), msg: own('DLT ' + line.slice(0, 4096)), marker: true });
-            } else if (isDltAvbMarker(line)) {
-                avbLines.push({ t: Date.now(), msg: own('DLT ' + line.slice(0, 4096)) });
-                if (avbLines.length > 400) avbLines.shift();
-            }
-        }
-        if (run.lines > had) {
-            run.last_data = now;
-            if (!run.first_data) dltReceiving(run, now);
-        }
-    });
-    j.on('close', function (code, signal) {
-        dltChild = null;
-        dltEnded(run, code, signal);
-        if (quitting) { quitWhenIdle(); return; }
-        if (!dltActive) return;
-        if (run.stopped) followDlt(); else retryDlt();
-    });
-    j.on('error', function (e) {
-        if (run.stopped) return;
-        run.error = e.message;
-        if (!dltErrorLogged) log('dlt-receive: ' + e.message + ' (DLT markers unavailable)');
-        dltErrorLogged = true;
-    });
-}
-
-function retryDlt() {
-    if (!dltActive || quitting) return;
-    dlt.state = 'retrying';
-    dltRetryTimer = setTimeout(function () { dltRetryTimer = null; followDlt(); }, dltRetryDelay());
-}
-
-function readDltWhile(open) {
-    if (open === dltActive) return;
-    dltActive = open;
-    if (open) {
-        dlt.failed_runs = 0;
-        dltStreakLogged = false;
-        dltEverReceived = false;
-        dltErrorLogged = false;
-        followDlt();
-        return;
-    }
-    if (dltRetryTimer) clearTimeout(dltRetryTimer);
-    dltRetryTimer = null;
-    if (dltChild) {
-        dlt.run.stopped = true;
-        dltChild.kill('SIGKILL');
-    }
-    dlt.state = 'idle';
-}
-
-var CAPTURE_SOCK = process.env.WOC_CAPTURE_SOCK || '/run/fullmap-dlt-capture/control.sock';
-/* A capture may be opening or open: so at start, after a status that said
- * so, and after a failed one, until a status says otherwise. A reply to a
- * request sent before the last start or stop does not change it. */
-var captureMayBeOpen = true;
-var captureSent = 0, captureChanged = 0, captureApplied = 0;
-var captureStopping = false;
-function captureCommand(command, cb) {
-    var socket = net.connect(CAPTURE_SOCK), buf = '', done = false, sent = ++captureSent;
-    if (command === 'start' || command === 'stop') {
-        captureChanged = sent;
-        captureStopping = command === 'stop';
-        if (captureStopping) readDltWhile(false);
-    }
-    var timer = setTimeout(function () { finish(new Error('capture service timed out')); }, 3000);
-    function finish(err, result) {
-        if (done) return;
-        done = true;
-        clearTimeout(timer);
-        socket.destroy();
-        var state = err ? { state: 'unavailable', error: err.message } : result;
-        if (sent >= captureChanged && sent > captureApplied && !quitting) {
-            captureApplied = sent;
-            var open = state.state === 'open', opening = state.state === 'opening';
-            captureMayBeOpen = !!err || opening || open || state.state === 'closing';
-            // A stop can arrive while the helper is still opening. It must
-            // finish and restore tracing before an old open can start a reader.
-            if (!captureMayBeOpen) captureStopping = false;
-            readDltWhile(open && !captureStopping);
-        }
-        cb(state);
-    }
-    socket.on('connect', function () { socket.write(JSON.stringify({ cmd: command }) + '\n'); });
-    socket.on('error', function (err) { finish(err); });
-    socket.on('end', function () { finish(new Error('capture service closed without a reply')); });
-    socket.on('data', function (data) {
-        buf += data;
-        if (buf.length > 8192) return finish(new Error('capture reply too large'));
-        var i = buf.indexOf('\n');
-        if (i < 0) return;
-        try { finish(null, JSON.parse(buf.slice(0, i))); } catch (err) { finish(err); }
-    });
-}
 function quit() {
     if (quitting) return;
     quitting = true;
-    readDltWhile(false);
     publishStoreProblem('');
     flushMapSettings();
     quitWhenIdle();
 }
 function quitWhenIdle() {
-    if (!quitting || busy || dltChild) return;
-    flushMapSettings();
-    process.exit(0);
+    if (!quitting || busy) return;
+    process.exit(flushMapSettings() ? 1 : 0);
 }
 
 /* Restore / to read-only, and never leave it writable: if the remount keeps
@@ -1974,7 +1651,7 @@ function saveFile(f, text) {
     var fd = fs.openSync(f + '.tmp', 'w', 0o644);
     /* The capture (hmi_5000) reads fullmap-map.local.conf and the map
      * settings, whatever umask the caller (an install hook) has. */
-    try { fs.fchmodSync(fd, 0o644); fs.writeSync(fd, text); fs.fsyncSync(fd); } finally { fs.closeSync(fd); }
+    try { fs.fchmodSync(fd, 0o644); fs.writeFileSync(fd, text); fs.fsyncSync(fd); } finally { fs.closeSync(fd); }
     fs.renameSync(f + '.tmp', f);
 }
 
@@ -2142,7 +1819,6 @@ function layoutCmd(msg, sock) {
         return;
     }
     var why = layouts.setRuntime(r.owner, r.kind, r.what.layouts);
-    if (why) claims.last = { owner: r.owner, ok: false, reason: why };
     reply(sock, { ev: r.what.cmd + '-reply', owner: r.owner, ok: !why, reason: why || null });
 }
 
@@ -2163,31 +1839,6 @@ function handle(line, sock) {
     if (msg.cmd === 'carplay-view') { carplayViewCmd(msg, sock); return; }
     if (/^layout(s|-set|-clear|-claimed)$/.test(msg.cmd)) { layoutCmd(msg, sock); return; }
     if (msg.cmd === 'status') { status(); return; }
-    if (msg.cmd === 'logs') {
-        /* The captured carplay and AVB lines (markers flagged), dlt-receive's
-         * health and patchd's own log, for the remote diagnostic endpoint; now
-         * is patchd's clock, to read the times against. Reply only to the
-         * asking client. */
-        captureCommand('status', function (capture) {
-            dlt.window = capture;
-            readState(function (st) {
-                readAaState(function (aa) {
-                    reply(sock, { ev: 'logs', now: Date.now(), patch: st.state, panel: st.panel, mode: st.mode, res: st.res, safe: st.safe,
-                                  aa: aaMsg(aa), carplay: carplayLines.slice(), markers: markerLines.slice(),
-                                  avb: avbLines.slice(), dlt: dlt, patchd: logLines.slice() });
-                });
-            });
-        });
-        return;
-    }
-    if (quitting && msg.cmd === 'capture-start') return;
-    if (msg.cmd === 'capture-start' || msg.cmd === 'capture-stop' || msg.cmd === 'capture-status') {
-        captureCommand(msg.cmd.slice(8), function (state) {
-            reply(sock, { ev: 'capture-reply', capture: state });
-            send({ ev: 'capture', capture: state });
-        });
-        return;
-    }
     /* Where the map shows and the HUD map's settings: not operations on
      * carplay, so not held back by one. */
     if (msg.cmd === 'cluster' || msg.cmd === 'hud') {
@@ -2370,13 +2021,27 @@ function accept(sock) {
     sock.setEncoding('utf8');
     var buf = '';
     sock.on('data', function (d) {
-        buf += d;
-        if (buf.length > LAYOUT_SET_MAX) { try { sock.destroy(); } catch (e) {} return; }
-        var i;
-        while ((i = buf.indexOf('\n')) >= 0) {
-            var line = buf.slice(0, i);
-            buf = buf.slice(i + 1);
-            if (line.trim()) handle(line.trim(), sock);
+        if (!sock.writable) return;
+        var from = 0;
+        while (from < d.length) {
+            var i = d.indexOf('\n', from);
+            var end = i < 0 ? d.length : i;
+            if (buf.length + (end - from) > LAYOUT_SET_MAX) {
+                // The command may be incomplete. Give the peer a reason before closing.
+                buf = '';
+                reply(sock, { ev: 'refused', cmd: null,
+                    reason: 'a command or layout registration is longer than ' + LAYOUT_SET_MAX + ' characters' });
+                sock.end();
+                var timer = setTimeout(function () { sock.destroy(); }, 1000);
+                sock.once('close', function () { clearTimeout(timer); });
+                return;
+            }
+            buf += d.slice(from, end);
+            if (i < 0) return;
+            var line = buf.trim();
+            buf = '';
+            if (line) handle(line, sock);
+            from = i + 1;
         }
     });
     sock.on('error', function () {});
@@ -2734,7 +2399,7 @@ function writeViewFiles() {
         viewDir();
         var tmp = VIEW_SETTINGS + '.tmp';
         var fd = fs.openSync(tmp, 'w', 0o644);
-        try { fs.fchmodSync(fd, 0o644); fs.writeSync(fd, viewSettingsText(carplayView)); } finally { fs.closeSync(fd); }
+        try { fs.fchmodSync(fd, 0o644); fs.writeFileSync(fd, viewSettingsText(carplayView)); } finally { fs.closeSync(fd); }
         fs.renameSync(tmp, VIEW_SETTINGS);
         if (!fs.existsSync(VIEW_STATE)) createViewState();
         viewWriteError = null;
@@ -2813,6 +2478,7 @@ function main() {
     try { if (fs.lstatSync(SOCK)) fs.unlinkSync(SOCK); } catch (e) {}
 
     var server = net.createServer(accept);
+    server.maxConnections = MAX_CONNECTIONS;
     /* Links left from before the last head-unit start go before the socket
      * opens. */
     dropUnusedRunning(function () { server.listen(SOCK, function () {
@@ -2823,19 +2489,9 @@ function main() {
         try { fs.chmodSync(SOCK, 0o660); } catch (e) {}
         log('patchd listening on ' + SOCK);
         startLayouts();
-        followCarplayJournal();
-        followAvbJournal();
         wifi = wifiBand.start(log, function () { status(); }, dir);
         refreshStoreProblem();
         setInterval(refreshStoreProblem, 30000);
-        /* The capture's state each second, to the clients, and while a
-         * capture opens or is open, to control the reader. With neither the state
-         * goes nowhere and is not asked for. Only a capture-start through
-         * this daemon opens one. */
-        setInterval(function () {
-            if (!clients.length && !captureMayBeOpen) return;
-            captureCommand('status', function (state) { send({ ev: 'capture', capture: state }); });
-        }, 1000);
     }); });
     server.on('error', function (e) { process.stderr.write('patchd: ' + e.message + '\n'); process.exit(1); });
     process.on('SIGTERM', quit);

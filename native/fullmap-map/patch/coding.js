@@ -1,7 +1,7 @@
 // SPDX-License-Identifier: GPL-3.0-or-later
 // Copyright (C) 2026 Robert Nisipeanu
 /* coding.js — the cluster the car is coded with, shared by carplay_patch.js,
- * aapd_patch.js, recovery.js, patchd.js and logs_extra.js.
+ * aapd_patch.js, recovery.js and patchd.js.
  *
  * The firmware's Runtime Variant Provider (runvariantp.service, before
  * basic.target) reads KOMBI_HUD.KI_KOMBI_VARIANT with the firmware's own

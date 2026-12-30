@@ -424,7 +424,6 @@ ok('no file: refused', /no claim file/.test(cl.redeem(nf.code).reason));
 var gone = cl.ask('gone.app', {});
 fs.writeFileSync(gone.path, '');
 ok('an owner not installed: refused', /not installed/.test(cl.redeem(gone.code).reason));
-ok('the last outcome kept for Save logs', cl.last && cl.last.ok === false && cl.last.owner === 'gone.app');
 
 /* each connection its own codes: another app's asks push out none of them */
 var mineCode = cl.ask('my.app', {}, 'peer-a');

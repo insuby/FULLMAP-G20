@@ -1,13 +1,48 @@
 # FULLMAP validation
 
+## G20 RC1
+
+Run in a disposable Linux environment with local Unix sockets. The native
+tests use fake display backends. The app tests use mock SDK objects.
+Use Node 22 for packaging. Repeat the app suite and patchd layouts test
+with Node 8.16.2 for runtime compatibility.
+
+```sh
+set -e
+for t in apps/atlanteg_fullmap/tools/test_*.js; do node "$t"; done
+node apps/atlanteg_fullmap/tools/test_page.js --about
+node apps/atlanteg_fullmap/tools/test_page.js --language
+node native/fullmap-map/patch/test/patchd_layouts_test.js
+make -C native/fullmap-map test-node
+node tools/fullmap.test.js
+node tools/fullmap_namespace.test.js
+node tools/fullmap_pack.test.js
+```
+
+The journal tests run child processes that fail deliberately, then read
+their event files. They cover restart, retention, privacy and unavailable
+storage. The Store reader test takes the upstream updater JS directory,
+the generated catalog and the Store's `src/store.js` as its three arguments.
+The car-specific CarPlay, Cinemo and Android Auto checks require matching
+unit files. A skip in those checks leaves compatibility unverified.
+
 ## Official cluster-render socket test
 
 The map-feed suite can also run against the official renderer's
 `host_service`. It connects to a temporary Unix socket on fake display
 backends and exercises ID7 Soft edge at 120% with all three renderers.
 Turn View takes the cluster while the HUD stays on the same layer.
-The map resumes when Turn View releases the panel. A Dcsm2 loss then
-releases both FULLMAP layers and recovery keeps the panel locked.
+The map resumes when Turn View releases the panel. The test injects
+Dcsm2 Starting on the default renderer and Lost on the other two.
+Each case checks that both FULLMAP layers are released, recovery leaves
+fullscreen locked, and selecting Standard manually shows a fresh frame
+in the native map slot. These inputs simulate a link interruption.
+They cannot reproduce a physical instrument cluster reboot.
+
+The local G20 branch also ran this contract with `cluster-render@0.11.8`
+at `8a1842e`. The two socket limits are covered separately by
+`make -C native/fullmap-map test-node` in `patch/test/patchd_layouts_test.js`.
+That test exercises local control messages and connections without a display.
 
 Use the official `cluster-render@0.11.5` source at
 `fde3b8c19a9be1e347c74876f7919c2b3504c736`. From the FULLMAP root, set

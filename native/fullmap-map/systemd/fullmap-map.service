@@ -23,6 +23,7 @@ After=local-fs.target fullmap-map.socket cluster-render.socket
 After=ufipc_daemon.service avbstreamhandler.service
 
 [Service]
+StandardError=journal
 ExecStartPre=/usr/bin/node /var/opt/fullmap-map/current/namespace_guard.js runtime-map
 # hmi_5000 is in the video group, so this process can open
 # /dev/dri/renderD128 for MSDK/VAAPI decode (VERIFIED: /etc/group).

@@ -58,12 +58,11 @@ var EARLY_S = 120;
 var PENDING_MAX = 256 * 1024;
 
 var UNITS = ['fullmap-map.service', 'fullmap-map-patchd.service', 'fullmap-map-bc-feed.service', 'fullmap-map-speed.service', 'fullmap-map-boot.service',
-    'fullmap-map-recovery.service', 'fullmap-map-capture.service', 'fullmap-map-journal.service',
-    'fullmap-map-logs.service', 'fullmap-map-logs-fw.service', 'fullmap-map-usb-logs.service',
+    'fullmap-map-recovery.service', 'fullmap-map-journal.service',
     'cluster-render.service', 'carplay.service', 'recmgr.service',
     'crashhandler.service'];
 /* units with no process of their own: only systemd's lines about them */
-var QUIET = ['fullmap-map.socket', 'fullmap-map-logs.socket', 'cluster-render.socket', 'fullmap-map-journal.timer'];
+var QUIET = ['fullmap-map.socket', 'cluster-render.socket', 'fullmap-map-journal.timer'];
 
 /* journalctl's arguments: the units' own entries, systemd's about them and
  * the units' sockets, and the kernel's. follow: null reads this boot so far

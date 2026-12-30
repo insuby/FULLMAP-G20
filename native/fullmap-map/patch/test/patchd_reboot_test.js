@@ -58,8 +58,8 @@ function unit(waitMs, marker) {
         PATH: path.join(d, 'bin') + path.delimiter + process.env.PATH,
         WOC_PATCH_SOCK: t.sock, WOC_CARPLAY: path.join(d, 'carplay'), WOC_AAPD: path.join(d, 'none'),
         WOC_AAPD_CONF: path.join(d, 'none'), WOC_CODING: path.join(d, 'none'), WOC_PROC_MOUNTS: path.join(d, 'mounts'),
-        WOC_MOUNT: '/usr/bin/true', WOC_UNIT_DIRS: path.join(d, 'units'), WOC_CAPTURE_SOCK: path.join(d, 'none.sock'),
-        WOC_DLT_RECEIVE: path.join(d, 'none'), WOC_DLT_RETRY_MS: '600000', WOC_REMOUNT_LOCK: path.join(d, 'shm', 'remount.lock'),
+        WOC_MOUNT: '/usr/bin/true', WOC_UNIT_DIRS: path.join(d, 'units'),
+        WOC_REMOUNT_LOCK: path.join(d, 'shm', 'remount.lock'),
         WOC_STATE_DIR: path.join(d, 'var'), WOC_REBOOT_CMD: nsm + ' --requestRestart 7 --normal',
         WOC_REBOOT_WAIT_MS: String(waitMs || 600000), WOC_BOOT_ID: path.join(d, 'boot_id'), WOC_PROC_STAT: path.join(d, 'stat')
     });

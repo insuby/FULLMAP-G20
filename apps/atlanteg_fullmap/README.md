@@ -4,19 +4,21 @@
 
 **Enhanced by Atlant.** Полноэкранные карты CarPlay и Android Auto для приборной
 панели BMW iDrive 7. В FULLMAP доработаны отображение карты, цифровая скорость и
-виджеты приборки. Основные режимы протестированы.
+виджеты приборки. Сборка G20 RC1 проверена на программном стенде. Проверки на машине ещё не было.
 
 ## Установка и обновления
 
+Перед заменой изучите [ограничения и порядок проверки](../../README.md).
+
 1. В Store откройте **Источники → Добавить источник**, введите
-   `atlanteg/FULLMAP` и выберите **Releases**.
-2. Выберите **FULLMAP**. Store предложит движок `fullmap-map` и необходимые
+   `insuby/FULLMAP-G20` и выберите **Releases**.
+2. Выберите **FULLMAP G20 RC1**. Store предложит движок `fullmap-map` и необходимые
    зависимости. Общий рендерер `cluster-render` поставляется из
    [`robertnisipeanu/idrive-apps`](https://github.com/robertnisipeanu/idrive-apps).
 3. Подключите телефон через CarPlay или Android Auto и откройте навигацию.
    FULLMAP выводит карту, если приложение телефона передаёт её на приборку.
 
-Обновления приходят из `atlanteg/FULLMAP` через стандартную проверку Store.
+Обновления приходят из `insuby/FULLMAP-G20` через стандартную проверку Store.
 Установите найденную версию кнопкой **Обновить** или **Обновить всё**.
 
 При переходе со старых **Waze on Cluster** или **AuraMap** сначала удалите
@@ -53,16 +55,7 @@ TurnView или другим приложениям. Порядок перехо
   виджеты, выбор кнопкой BC и параметры HUD по профилям iDrive, включая
   гостевой. Новый профиль получает копию общих настроек.
 - **О программе** показывает версию и подпись **Enhanced by Atlant**.
-- **Журналы → Логи на флешку** копирует сохранённые в `/var/opt/fullmap-map/saved`
-  архивы FULLMAP в папку `FULLMAP-logs` на флешке и дописывает текущий журнал
-  в отдельный файл. Опция выключена по умолчанию. FULLMAP проверяет наличие
-  накопителя раз в 10 секунд и дописывает журнал примерно раз в 30 секунд.
-- **Журналы → Отправить журналы разработчику** собирает свежий архив и отправляет
-  его вместе с VIN на указанный в меню сервер. Для этого нужен доступ в интернет.
-  После прерывания откройте «Журналы», чтобы продолжить отправку из очереди.
-  Номер отчёта появляется после подтверждения сервера. Архив также можно
-  забрать с флешки или скачать через QR-код. Кнопка
-  появляется после настройки [приёмника](../../tools/FULLMAP_SUPPORT.md).
+- В разделе **Состояние системы** доступны статус CarPlay, профиль водителя и перезапуск. Экспорт журналов удалён.
 
 При показе TurnView на приборке FULLMAP уступает ему вывод и возвращает выбранный
 вид после закрытия TurnView. Названия улиц и голосовые подсказки задаёт приложение
@@ -72,19 +65,21 @@ TurnView или другим приложениям. Порядок перехо
 
 **Enhanced by Atlant.** Fullscreen CarPlay and Android Auto maps for iDrive 7
 instrument clusters. FULLMAP improves map layouts, digital speed and cluster cards.
-The main display modes have been tested.
+The G20 RC1 build has only been tested on a simulated display.
 
 ### Installation and updates
 
-1. In Store, open **Sources → Add source**, enter `atlanteg/FULLMAP`, and
+Verify a rollback path before replacing working maps. Keep the official shared renderer.
+
+1. In Store, open **Sources → Add source**, enter `insuby/FULLMAP-G20`, and
    choose **Releases**.
-2. Select **FULLMAP**. Store resolves the `fullmap-map` engine and its
+2. Select **FULLMAP G20 RC1**. Store resolves the `fullmap-map` engine and its
    dependencies. The shared `cluster-render` comes from
    [`robertnisipeanu/idrive-apps`](https://github.com/robertnisipeanu/idrive-apps).
 3. Connect your phone through CarPlay or Android Auto and open navigation.
    FULLMAP displays the map when the phone app sends it to the cluster.
 
-Store checks `atlanteg/FULLMAP` for updates. Install a new version with
+Store checks `insuby/FULLMAP-G20` for updates. Install a new version with
 **Update** or **Update all**.
 
 Before switching from Waze on Cluster or AuraMap, remove the old map installation
@@ -122,15 +117,7 @@ See the [migration instructions](../../README.md#переход-с-обычны�
   widgets, last BC selection and HUD settings per iDrive profile, including
   Guest. A new profile starts with a copy of the shared settings.
 - **About** shows the installed version and **Enhanced by Atlant** credit.
-- **Logs → Logs to USB** copies saved archives from `/var/opt/fullmap-map/saved`
-  into `FULLMAP-logs` on the USB drive and appends the live journal to a separate
-  file. The option is off by default. FULLMAP checks for a drive every 10 seconds
-  and appends the journal about every 30 seconds.
-- **Logs → Send logs to developer** collects a new archive and sends it with the
-  VIN to the server shown in the menu. Reopen Logs to resume a queued report
-  after an interruption. A receipt appears when the server confirms the upload.
-  The archive is also saved for USB or QR download. This action needs internet
-  access and a configured [receiver](../../tools/FULLMAP_SUPPORT.md).
+- **System status** retains CarPlay status, driver profile and restart controls. Log export has been removed.
 
 FULLMAP yields the cluster to TurnView and restores the chosen map view when
 TurnView closes. The phone app supplies street names and spoken directions.

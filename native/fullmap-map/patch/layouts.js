@@ -561,7 +561,7 @@ Layouts.prototype.setRuntime = function (owner, kind, layouts) {
     return null;
 };
 
-/* What the app shows and Save logs keeps. sessionUp: a CarPlay session runs. */
+/* What the app shows. sessionUp: a CarPlay session runs. */
 Layouts.prototype.list = function (sessionUp) {
     var sess = readSession(readText(this.p.session));
     var cat = this.written;

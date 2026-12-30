@@ -99,7 +99,6 @@ async function start() {
             WOC_PATCH_SOCK: sock,
             WOC_STATE_DIR: state,
             WOC_STORE_STATUS_RUN: runtimeStatus,
-            WOC_CAPTURE_SOCK: path.join(dir, 'no-capture.sock'),
             WOC_LAYOUT_RUN: path.join(dir, 'layouts'),
             WOC_PRELOAD_DIR: path.join(dir, 'preload'),
             WOC_CARPLAY: carplay,

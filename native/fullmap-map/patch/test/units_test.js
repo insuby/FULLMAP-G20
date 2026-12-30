@@ -1,21 +1,16 @@
 // SPDX-License-Identifier: GPL-3.0-or-later
 // Copyright (C) 2026 Robert Nisipeanu
 'use strict';
-/* What keeps the journal and logs units from restarting the head unit or
- * holding up its boot: each service's name in both recmgr lists; no ordering
- * against a unit not ours, no unit of the head unit's waiting for them (the
- * journal service comes from a timer, the logs service from its socket);
- * a core limit on every service, root only in node (on the crash handler's
- * list) or in the firewall unit, whose limit its children inherit; bounded
- * restarts and resources; and an update restarting only the journal
- * service. */
+/* The journal service runs independently of boot-critical units. */
 var assert = require('assert'), fs = require('fs'), path = require('path');
 
 var root = path.join(__dirname, '..', '..');
 var c = JSON.parse(fs.readFileSync(path.join(root, 'component.json'), 'utf8'));
-var SERVICES = ['fullmap-map-journal.service', 'fullmap-map-logs.service', 'fullmap-map-logs-fw.service'];
-var NEW = SERVICES.concat(['fullmap-map-journal.timer', 'fullmap-map-logs.socket']);
-var OURS = /^fullmap-map-(journal|logs|logs-fw)\.(service|socket|timer)$/;
+var SERVICES = ['fullmap-map-journal.service'];
+var NEW = SERVICES.concat(['fullmap-map-journal.timer']);
+var OURS = /^fullmap-map-journal\.(service|timer)$/;
+assert(!/fullmap-map-(?:logs|usb-logs|capture)|(?:usb_|collect-)?logs(?:_fw|_extra|_setting)?\.(?:js|sh)|support_endpoint\.json|dlt_capture\.js|car_evidence\.sh/.test(JSON.stringify(c)),
+    'the package has no diagnostic export services or helpers');
 
 function unit(name) {
     var text = fs.readFileSync(path.join(root, 'systemd', name), 'utf8'), keys = {};
@@ -55,50 +50,20 @@ SERVICES.forEach(function (name) {
             if (/^-?\+/.test(cmd)) assert(/^-?\+\/usr\/bin\/node \S+\.js \w+$/.test(cmd), 'a root command runs node: ' + cmd);
         });
     });
-});
-['fullmap-map-journal.service', 'fullmap-map-logs.service'].forEach(function (name) {
-    var u = unit(name);
     assert.deepStrictEqual(u.DynamicUser, ['yes'], name);
     assert.deepStrictEqual(u.Nice, ['19'], name);
     assert.deepStrictEqual(u.IOSchedulingClass, ['idle'], name);
 });
-var fw = unit('fullmap-map-logs-fw.service');
-assert(!fw.User, 'the firewall unit runs as root, in its own service so LimitCORE covers nft');
-assert.deepStrictEqual(fw.BindsTo, ['fullmap-map-logs.service']);
-assert.deepStrictEqual(fw.ExecStopPost, ['/usr/bin/node /var/opt/fullmap-map/current/logs_fw.js close']);
-assert.deepStrictEqual(fw.ExecStart, ['/usr/bin/node /var/opt/fullmap-map/current/logs_fw.js watch']);
-var logs = unit('fullmap-map-logs.service');
-assert(list(logs, 'Wants').indexOf('fullmap-map-logs-fw.service') >= 0 && list(logs, 'After').indexOf('fullmap-map-logs-fw.service') >= 0);
-assert(!(logs.ExecStartPre || []).length && !(logs.ExecStopPost || []).length, 'nothing in the logs service runs as root');
 /* The journal service starts about 10 s after boot, so a start the head
  * unit resets within its first minute still leaves its lines, and nothing
  * waits for it. */
 var timer = unit('fullmap-map-journal.timer');
 assert(/^\d+$/.test(timer.OnBootSec[0]) && Number(timer.OnBootSec[0]) >= 5 && Number(timer.OnBootSec[0]) <= 15, 'OnBootSec=' + timer.OnBootSec);
 assert.deepStrictEqual(timer.AccuracySec, ['1s']);
-/* The firewall unit (root) takes the snapshot of what only root reads before
- * the logs service starts; a failure of it is no failure of the unit. */
-assert.deepStrictEqual(fw.ExecStartPre, ['-/usr/bin/node /var/opt/fullmap-map/current/logs_fw.js prepare',
-    '-/usr/bin/node /var/opt/fullmap-map/current/logs_extra.js snapshot']);
-assert(c.files.some(function (f) { return f.path === 'logs_extra.js' && f.from === 'patch/logs_extra.js'; }), 'logs_extra.js installed');
 assert(c.enable.some(function (e) { return e.unit === 'fullmap-map-journal.timer' && e.target === 'timers.target'; }));
-assert(c.enable.some(function (e) { return e.unit === 'fullmap-map-logs.socket' && e.target === 'sockets.target'; }));
-assert(!c.enable.some(function (e) { return /^fullmap-map-(journal|logs|logs-fw)\.service$/.test(e.unit); }),
-    'journal collection and network logs services must stay on demand');
-var usb = unit('fullmap-map-usb-logs.service');
-assert(c.units.some(function (x) { return x.name === 'fullmap-map-usb-logs.service'; }));
-assert(c.enable.some(function (e) { return e.unit === 'fullmap-map-usb-logs.service' && e.target === 'multi-user.target'; }));
-assert(c.recmgr.indexOf('fullmap-map-usb-logs') >= 0 && c.restart.indexOf('fullmap-map-usb-logs.service') >= 0);
-assert.deepStrictEqual(usb.NoNewPrivileges, ['yes']);
-assert.deepStrictEqual(usb.LimitCORE, ['0']);
-assert.deepStrictEqual(usb.ExecStopPost, ['/usr/bin/node /var/opt/fullmap-map/current/usb_logs.js restore']);
-assert(usb.StartLimitBurst && usb.MemoryLimit && usb.CPUQuota && usb.TasksMax);
-/* The deploy tool restarts the journal service on an update and checks it is
- * up 10 s later; the logs services, which their socket starts and which exit
- * by themselves, are left to run out their window. */
+assert(!c.enable.some(function (e) { return e.unit === 'fullmap-map-journal.service'; }));
 assert(c.restart.indexOf('fullmap-map-journal.service') >= 0);
-assert(c.restart.indexOf('fullmap-map-logs.service') < 0 && c.restart.indexOf('fullmap-map-logs-fw.service') < 0);
-console.log('ok   journal and logs units: in recmgr, ordered against none of the head unit\'s, started by a timer 10 s after boot or on demand, no core dumps, root only in node and the firewall unit');
+console.log('ok   local journal service and timer, no diagnostic export');
 
 /* On a head unit that refuses it the capture stays up and exits only on a
  * stop, with 0: restarted on a failure only, so a clean stop stays stopped. */

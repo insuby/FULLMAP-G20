@@ -139,11 +139,6 @@
       "mode": "0755"
     },
     {
-      "path": "car_evidence.sh",
-      "from": "patch/car_evidence.sh",
-      "mode": "0755"
-    },
-    {
       "path": "vehicles/ID7.conf",
       "from": "vehicles/ID7.conf",
       "mode": "0644"
@@ -214,28 +209,8 @@
       "mode": "0644"
     },
     {
-      "path": "dlt_capture.js",
-      "from": "patch/dlt_capture.js",
-      "mode": "0644"
-    },
-    {
       "path": "journal_keep.js",
       "from": "patch/journal_keep.js",
-      "mode": "0644"
-    },
-    {
-      "path": "logs.js",
-      "from": "patch/logs.js",
-      "mode": "0644"
-    },
-    {
-      "path": "support_endpoint.json",
-      "from": "patch/support_endpoint.json",
-      "mode": "0644"
-    },
-    {
-      "path": "logs_fw.js",
-      "from": "patch/logs_fw.js",
       "mode": "0644"
     },
     {
@@ -289,18 +264,8 @@
       "mode": "0644"
     },
     {
-      "path": "collect-logs.sh",
-      "from": "tools/collect-logs.sh",
-      "mode": "0755"
-    },
-    {
       "path": "LICENSE",
       "from": "LICENSE",
-      "mode": "0644"
-    },
-    {
-      "path": "logs_extra.js",
-      "from": "patch/logs_extra.js",
       "mode": "0644"
     },
     {
@@ -382,16 +347,6 @@
       "path": "RussoOne-OFL.txt",
       "from": "RussoOne-OFL.txt",
       "mode": "0644"
-    },
-    {
-      "path": "usb_logs.js",
-      "from": "patch/usb_logs.js",
-      "mode": "0644"
-    },
-    {
-      "path": "usb_logs_setting.js",
-      "from": "patch/usb_logs_setting.js",
-      "mode": "0644"
     }
   ],
   "units": [
@@ -423,28 +378,12 @@
       "runsInSafeMode": true
     },
     {
-      "name": "fullmap-map-capture.service",
-      "from": "systemd/fullmap-map-capture.service"
-    },
-    {
       "name": "fullmap-map-journal.service",
       "from": "systemd/fullmap-map-journal.service"
     },
     {
       "name": "fullmap-map-journal.timer",
       "from": "systemd/fullmap-map-journal.timer"
-    },
-    {
-      "name": "fullmap-map-logs.socket",
-      "from": "systemd/fullmap-map-logs.socket"
-    },
-    {
-      "name": "fullmap-map-logs.service",
-      "from": "systemd/fullmap-map-logs.service"
-    },
-    {
-      "name": "fullmap-map-logs-fw.service",
-      "from": "systemd/fullmap-map-logs-fw.service"
     },
     {
       "name": "fullmap-map-speed.service",
@@ -461,10 +400,6 @@
     {
       "name": "fullmap-map-bc-feed.service",
       "from": "systemd/fullmap-map-bc-feed.service"
-    },
-    {
-      "name": "fullmap-map-usb-logs.service",
-      "from": "systemd/fullmap-map-usb-logs.service"
     }
   ],
   "enable": [
@@ -493,16 +428,8 @@
       "target": "multi-user.target"
     },
     {
-      "unit": "fullmap-map-capture.service",
-      "target": "multi-user.target"
-    },
-    {
       "unit": "fullmap-map-journal.timer",
       "target": "timers.target"
-    },
-    {
-      "unit": "fullmap-map-logs.socket",
-      "target": "sockets.target"
     },
     {
       "unit": "fullmap-map-speed.service",
@@ -518,10 +445,6 @@
     },
     {
       "unit": "fullmap-map-bc-feed.service",
-      "target": "multi-user.target"
-    },
-    {
-      "unit": "fullmap-map-usb-logs.service",
       "target": "multi-user.target"
     }
   ],
@@ -545,11 +468,7 @@
     "fullmap-map-boot",
     "fullmap-map-aa-boot",
     "fullmap-map-recovery",
-    "fullmap-map-capture",
     "fullmap-map-journal",
-    "fullmap-map-logs",
-    "fullmap-map-logs-fw",
-    "fullmap-map-usb-logs",
     "fullmap-map-speed",
     "fullmap-map-guidance-feed",
     "fullmap-map-limit",
@@ -562,12 +481,10 @@
     "fullmap-map.service",
     "fullmap-map-patchd.service",
     "fullmap-map-recovery.service",
-    "fullmap-map-capture.service",
     "fullmap-map-journal.service",
     "fullmap-map-speed.service",
     "fullmap-map-guidance-feed.service",
     "fullmap-map-limit.service",
-    "fullmap-map-bc-feed.service",
-    "fullmap-map-usb-logs.service"
+    "fullmap-map-bc-feed.service"
   ]
 }

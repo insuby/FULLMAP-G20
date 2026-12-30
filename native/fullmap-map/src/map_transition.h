@@ -5,6 +5,8 @@
 #include <cstdint>
 #include <string>
 
+#include "dcsm2_link.h"
+
 namespace woc {
 
 struct MapPresentation {
@@ -15,6 +17,10 @@ struct MapPresentation {
     std::string target, target_state, holder, layer_state;
     std::string target_reason, rendering, retry_in_ms, renderer_quarantine;
 };
+
+// A guard can trip long after a mode transition's observation window.
+void log_panel_release(const MapPresentation &map, Dcsm2Link link, int64_t now, int64_t last_frame,
+                       const char *renderer, bool retry);
 
 class MapTransition {
 public:

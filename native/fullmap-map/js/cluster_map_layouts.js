@@ -54,7 +54,8 @@ function exchange(msg, opts, cb) {
             buf = buf.slice(i + 1);
             let ev;
             try { ev = JSON.parse(line); } catch (e) { continue; }
-            if (ev.ev === 'refused' && ev.cmd === msg.cmd) return finish(new Error(ev.reason || 'refused'));
+            // A line refused before parsing has no command name. This socket carries one exchange.
+            if (ev.ev === 'refused' && (ev.cmd === msg.cmd || ev.cmd === null)) return finish(new Error(ev.reason || 'refused'));
             if (ev.ev === msg.cmd + '-reply' || ev.ev === 'layout-claimed-reply')
                 return finish(ev.ok ? null : new Error(ev.reason || 'refused'));
             if (ev.ev === 'layout-claim' && ev.cmd === msg.cmd && typeof ev.path === 'string' && /^[0-9a-f]{32}$/.test(ev.code)) {

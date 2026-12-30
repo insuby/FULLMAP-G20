@@ -1,5 +1,36 @@
 # Build FULLMAP
 
+## Local USB build
+
+For the G20 branch, use the native build environment below and then run
+these commands from the repository root.
+
+```sh
+make -C native/fullmap-map CR=../fullmap-render target
+node tools/fullmap_pack.js --usb release/usb
+python3 tools/fullmap_validate.py --usb release/usb
+node tools/fullmap_pack.test.js
+```
+
+The five generated files belong together in `mgu-repo/FULLMAP-G20/` on
+the stick. The catalog points to sibling files. The app builds on the head
+unit with its own SDK. This catalog requires an existing compatible
+`mgu-deploy` (0.7.17 or newer) and `cluster-render` (0.11.1 or newer)
+for offline use. The normal public catalog and its third-party entries are
+outside this build.
+
+The app and engine retain their 3.1.28 IDs and versions. Do not mix them
+with other FULLMAP sources or reuse an installed upstream engine. Check
+the installed source and rollback options before replacing a working setup.
+The first launch uses the standard map area and the shared ID7 geometry.
+Actual cluster firmware compatibility still needs an in-car check.
+
+The app has no log export or internet permission. Local communication
+between the phone, renderer and vehicle remains necessary. The Store
+manages its own [usage statistics](https://github.com/robertnisipeanu/mgu-store#usage-statistics).
+
+## G20 GitHub release
+
 Use Node.js and Python 3 on the build host and the existing upstream
 `native/fullmap-render/docker/Dockerfile` (Ubuntu 18.04 amd64, gcc 7.5).
 Native files target x86-64 MGU. Do not execute target binaries against a vehicle
@@ -29,16 +60,13 @@ be replaced by legacy AuraMap IDs. `fullmap-map` requires the external official
 `cluster-render` ≥0.11.1 from `robertnisipeanu/idrive-apps` (Releases). Its version
 is independent and must not be rewritten to the FULLMAP version.
 
-Publish the two versioned `.tgz` assets in `vX.Y.Z`. Download the current
-published Store catalog before assembly. Run
-`node tools/store_catalog.js release/store/catalog-before.json release/out/catalog.json release/store/catalog.json`
-to replace the two FULLMAP entries and retain the other published entries.
-Compare the published digest with the downloaded catalog again immediately
-before uploading. Publish the assembled `catalog.json` in the
-non-prerelease release `catalog`. Upload versioned packages first,
-validate GitHub asset digests and anonymously fetch the update catalog before
-announcing it. Store performs normal update checks; the user installs with
-**Update** or **Update all**. There is no unattended FULLMAP updater.
+Publish the two `.tgz` assets, icon, checksums and catalog with tag
+`g20-3.1.28-rc1` in `insuby/FULLMAP-G20`. Verify downloads against the
+generated hashes. Publish the identical `catalog.json` and icon in the
+separate `catalog` release for Store discovery. Keep the versioned assets
+available. Before a future release, update the tag and release titles in
+the packer, validator and compatibility test. Check both USB and HTTPS
+catalogs against the upstream Store reader.
 
 ## Fonts and previews
 

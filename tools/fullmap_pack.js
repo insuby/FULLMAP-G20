@@ -3,14 +3,18 @@
 'use strict';
 const fs=require('fs'),path=require('path'),crypto=require('crypto'),cp=require('child_process');
 const root=path.resolve(__dirname,'..');process.chdir(root);
-const out=path.resolve(process.argv[2]||'release/out');fs.mkdirSync(out,{recursive:true});
+const args=process.argv.slice(2);
+const usb=args.includes('--usb');
+if(usb)args.splice(args.indexOf('--usb'),1);
+if(args.length>1||args[0]?.startsWith('-'))throw Error('Usage: node tools/fullmap_pack.js [--usb] [directory]');
+const out=path.resolve(args[0]||(usb?'release/usb':'release/out'));fs.mkdirSync(out,{recursive:true});
 const sha=(b)=>crypto.createHash('sha256').update(b).digest('hex');
 const elf=(file)=>{const b=fs.readFileSync(file);if(b.length<64||b.slice(0,6).toString('hex')!=='7f454c460201'||b.readUInt16LE(18)!==62)throw Error('Not an x86-64 ELF: '+file);return b;};
 const binary=elf('native/fullmap-map/build/target/fullmap-map');
 elf('native/fullmap-map/build/target/libwocpatch.so');
 const version=JSON.parse(fs.readFileSync('native/fullmap-map/component.json')).version;
 const {NATIVE_LANGUAGES}=require('../apps/atlanteg_fullmap/src/i18n.js');
-const marker={schema:1,product:'FULLMAP',repo:'atlanteg/fullmap',version,languages:[...NATIVE_LANGUAGES],nativeSHA256:sha(binary)};
+const marker={schema:1,product:'FULLMAP',repo:'insuby/FULLMAP-G20',version,languages:[...NATIVE_LANGUAGES],nativeSHA256:sha(binary)};
 fs.writeFileSync('native/fullmap-map/build/target/fullmap-build.json',JSON.stringify(marker,null,2)+'\n');
 const {buildArtifact}=require('../release/tool_artifact.js');
 const rows=[];
@@ -31,16 +35,19 @@ const iconPath=path.join(dir,'package/rhmiData/variantGroups/Common/images/fullm
 const iconBytes=fs.readFileSync(iconPath);
 fs.writeFileSync(path.join(out,iconName),iconBytes);
 rows.push({c:Object.assign({id:a.id,kind:'app',version,title:'FULLMAP',description:'Fullscreen CarPlay / Android Auto maps with multilingual cluster widgets.',build:'unit'},release),file});
+const prefix=usb?'':'https://github.com/'+marker.repo+'/releases/download/g20-'+version+'-rc1/';
 const catalog={schema:2,components:rows.map(({c,file})=>{
  const b=fs.readFileSync(file),r={};
  for(const k of ['id','kind','version','title','description','requires','uninstallable','mguHmi','mguProvides'])if(c[k]!==undefined)r[k]=c[k];
  if(c.kind==='app') {
   r.build='unit';
-  r.icon='https://github.com/atlanteg/fullmap/releases/download/v'+version+'/'+iconName;
+  r.icon=prefix+iconName;
   r.iconSha256=sha(iconBytes);
  }
- r.texts={ru:{title:'FULLMAP',description:'Полноэкранные карты и виджеты на приборке с выбором языка.'}};
- r.artifact={name:path.basename(file),size:b.length,sha256:sha(b),url:'https://github.com/atlanteg/fullmap/releases/download/v'+version+'/'+path.basename(file)};return r;
+ r.title='FULLMAP G20 RC1' + (c.kind==='tool'?' Engine':'');
+ r.texts={ru:{title:'FULLMAP G20 RC1' + (c.kind==='tool'?' · движок':''),
+  description:'Тестовая сборка для ID7. Локальный журнал ошибок. Без отправки диагностики.'}};
+ r.artifact={name:path.basename(file),size:b.length,sha256:sha(b),url:prefix+path.basename(file)};return r;
 })};
 require('../release/catalog.js').parse(JSON.stringify(catalog));
 fs.writeFileSync(path.join(out,'catalog.json'),JSON.stringify(catalog,null,2)+'\n');

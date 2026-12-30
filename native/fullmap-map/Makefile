@@ -7,17 +7,12 @@
 #                             keyframe wait, the turn-box setting, the map's saved settings, the map feed
 #                             against the shared renderer, the kit's tests, patcher,
 #                             the aapd locator on every build in AAPD_BIN and
-#                             AAPD_BINS, patchd patch/install activation/DLT/restart/driver profiles, the CarPlay
-#                             Wi-Fi band, capture, boot-recovery, journal keeper, logs
-#                             page, the logs archive and its firewall rule, unit tests, and
+#                             AAPD_BINS, patchd patch/install activation/restart/driver profiles,
+#                             the CarPlay Wi-Fi band, boot recovery, journal keeper, unit tests and
 #                             every release's patcher and boot recovery against this one's patch
 #   make test-x86             the C++ host tests built and run with the unit's toolchain
 #                             in Docker (x86-64: the SSE2 paths against their scalar twins)
 #   make test-panel-bench     local panel/HUD layouts and F40 mask, on a fake renderer
-#   make test-firmware ROOTFS=<dir>
-#                             DLT capture against the firmware's own dlt-daemon,
-#                             libdlt, dlt-receive, dlt-control and /etc/dlt.conf,
-#                             in Docker
 #   make target               head-unit binary build/target/fullmap-map,
 #                             built in Docker (Ubuntu 18.04 amd64: gcc 7.5,
 #                             glibc 2.27, the unit's libstdc++ ABI), linked
@@ -59,7 +54,7 @@ WOC_SRC = src/main.cpp src/refused.cpp src/video_producer.cpp src/freeze_watch.c
 CR_SRC  = $(CR)/client/client.cpp $(CR)/client/protocol.cpp
 SRC     = $(WOC_SRC) $(CR_SRC) $(CR)/src/config.cpp $(CR)/src/log.cpp $(CR)/src/head_unit.cpp
 
-.PHONY: all test test-bin test-cpp test-node test-x86 test-x86-in-docker test-firmware target target-in-docker test-preload test-preload-in-docker clean
+.PHONY: all test test-bin test-cpp test-node test-x86 test-x86-in-docker target target-in-docker test-preload test-preload-in-docker clean
 
 CPP_TESTS = $(BUILD)/host/nal_reader_test $(BUILD)/host/rtp_h264_test $(BUILD)/host/udp_probe_test \
 		$(BUILD)/host/fullview_test $(BUILD)/host/map_feed_test $(BUILD)/host/map_transition_test $(BUILD)/host/keyframe_wait_test $(BUILD)/host/freeze_watch_test \
@@ -103,19 +98,14 @@ test-node:
 	umask 077 && $(NODE) patch/test/patchd_activate_test.js
 	umask 077 && $(NODE) patch/test/patchd_hud_test.js
 	umask 077 && $(NODE) patch/test/patchd_layout_test.js
+	umask 077 && $(NODE) patch/test/patchd_layouts_test.js
 	umask 077 && $(NODE) patch/test/patchd_profile_test.js
-	umask 077 && $(NODE) patch/test/patchd_dlt_test.js
 	umask 077 && $(NODE) patch/test/patchd_store_status_test.js
 	umask 077 && $(NODE) patch/test/patchd_reboot_test.js
 	umask 077 && $(NODE) patch/test/patchd_wifi_test.js
 	umask 077 && $(NODE) patch/test/wifi_band_test.js
-	umask 077 && $(NODE) patch/test/dlt_capture_test.js
 	umask 077 && $(NODE) patch/test/recovery_test.js
 	umask 077 && $(NODE) patch/test/journal_keep_test.js
-	umask 077 && $(NODE) patch/test/logs_test.js
-	umask 077 && $(NODE) patch/test/usb_logs_test.js
-	umask 077 && $(NODE) patch/test/collect_logs_test.js
-	umask 077 && $(NODE) patch/test/logs_fw_test.js
 	umask 077 && $(NODE) patch/test/units_test.js
 	umask 077 && $(NODE) patch/test/x86_flow_test.js
 	umask 077 && $(NODE) patch/test/aapd_locate_test.js
@@ -165,10 +155,6 @@ test-x86:
 test-x86-in-docker:
 	$(MAKE) -j$(JOBS) test-bin
 	$(MAKE) -j1 test-cpp
-
-test-firmware:
-	@test -n "$(ROOTFS)" || { echo "set ROOTFS (a copy of the unit's root file system)"; exit 2; }
-	sh patch/test/firmware/run.sh "$(ROOTFS)"
 
 $(BUILD)/host/source_crop_test: test/source_crop_test.cpp src/source_crop.h
 	mkdir -p $(@D)

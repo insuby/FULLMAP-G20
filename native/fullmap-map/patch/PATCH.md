@@ -71,7 +71,6 @@ RELR): the loader would write over the edit.
 prints its size, SHA-256, GNU build-id, the carplay version its debug source
 paths name, where each site is, how it reads,
 and `patchable: yes` or `no` with every reason; it never writes.
-`collect-logs.sh` includes its output.
 
 **Proven builds**, listed by build-id in `carplay_patch.js` (carplay
 22.28.3, and 21.27.4, confirmed on a G07 X7 through CarPlay's Patch button,
@@ -580,8 +579,7 @@ recovery.
 
 **Removal.** The Store removes the app, then the tool. After `deactivate`
 the deploy tool stops and removes the tool's units, recmgr entries and
-`/var/opt/fullmap-map`; the renderer releases the map's slot, and the
-capture restores the DLT tracing mode and default log level as it stops.
+`/var/opt/fullmap-map`. The renderer releases the map's slot.
 
 ## Reversibility
 
